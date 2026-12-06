@@ -120,6 +120,25 @@ pub fn App() -> Element {
         .and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("visualMemoryEnabled")).and_then(|v|v.as_bool()).unwrap_or(false);
     let continuity_enabled = current_project_settings.as_ref()
         .and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("sceneContinuityEnabled")).and_then(|v|v.as_bool()).unwrap_or(false);
+    let production_mode = current_project_settings.as_ref().and_then(|v|v.get("mode")).and_then(|v|v.as_str()).unwrap_or("hybrid");
+    let production_budget = current_project_settings.as_ref().and_then(|v|v.get("budgetLimit")).and_then(|v|v.as_f64()).map(|v|v.to_string()).unwrap_or_default();
+    let production_parallel = current_project_settings.as_ref().and_then(|v|v.get("maxParallel")).and_then(|v|v.as_u64()).unwrap_or(2);
+    let production_retries = current_project_settings.as_ref().and_then(|v|v.get("maxRetries")).and_then(|v|v.as_u64()).unwrap_or(1);
+    let bible_appearance = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("characterAppearance")).and_then(|v|v.as_str()).unwrap_or("");
+    let bible_wardrobe = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("wardrobe")).and_then(|v|v.as_str()).unwrap_or("");
+    let bible_locations = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("locations")).and_then(|v|v.as_str()).unwrap_or("");
+    let bible_lighting = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("lighting")).and_then(|v|v.as_str()).unwrap_or("");
+    let bible_palette = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("colorPalette")).and_then(|v|v.as_str()).unwrap_or("");
+    let bible_style = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("cinematicStyle")).and_then(|v|v.as_str()).unwrap_or("");
+    let preserve_face = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("preserveFace")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let preserve_wardrobe = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("preserveBodyAndWardrobe")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let preserve_locations = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("preserveLocations")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let preserve_lighting = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("preserveLightingAndPalette")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let preserve_temporal = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("preserveTemporalContinuity")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let use_previous_frame = current_project_settings.as_ref().and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("usePreviousSceneLastFrame")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let frame_interpolation = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("frameInterpolation")).and_then(|v|v.as_bool()).unwrap_or(false);
+    let upscaling = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("upscaling")).and_then(|v|v.as_bool()).unwrap_or(false);
+    let quality_audit = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("qualityAudit")).and_then(|v|v.as_bool()).unwrap_or(false);
     let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
     let project_id = active_project.read().clone();
     let project_scenes: Vec<UiScene> = scenes.read().iter().filter(|s| s.project_id == project_id).cloned().collect();
@@ -398,22 +417,69 @@ pub fn App() -> Element {
                             }
                         }
                         if *section.read()=="production" {
-                            PageHeading { title: "Produção multi-IA", subtitle: "Planejamento, bíblia visual, memória visual e continuidade entre cenas." }
+                            PageHeading { title: "Produção multi-IA", subtitle: "Planejamento, bíblia visual, memória visual, continuidade e pós-produção." }
                             div { class: "settings-grid",
                                 div { class: "settings-card",
-                                    h3 { "Memória visual" }
-                                    p { "Preserva identidade, aparência, figurino e estilo a partir da bíblia visual." }
-                                    label { input { r#type: "checkbox", checked: visual_memory_enabled, onclick: toggle_visual_memory } " Ativar memória visual" }
-                                    span { class: "setting-value", "Configuração persistida por projeto" }
+                                    h3 { "Orquestração de provedores" }
+                                    label { "Modo de produção"
+                                        select { value: "{production_mode}", oninput: move |e| update_production_field("mode", e.value().into()),
+                                            option { value: "automatic", "Automático" }
+                                            option { value: "manual", "Manual" }
+                                            option { value: "hybrid", "Híbrido" }
+                                            option { value: "simultaneous", "Simultâneo" }
+                                        }
+                                    }
+                                    label { "Limite de orçamento (0 = sem limite)"
+                                        input { r#type: "number", min: "0", value: "{production_budget}", oninput: move |e| {
+                                            let parsed = e.value().parse::<f64>().ok();
+                                            update_production_field("budgetLimit", parsed.map(serde_json::Value::from).unwrap_or(serde_json::Value::Null));
+                                        } }
+                                    }
+                                    label { "Máximo de tarefas paralelas"
+                                        input { r#type: "number", min: "1", max: "32", value: "{production_parallel}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { update_production_field("maxParallel", v.into()); } }
+                                    }
+                                    label { "Tentativas por tarefa"
+                                        input { r#type: "number", min: "0", max: "10", value: "{production_retries}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { update_production_field("maxRetries", v.into()); } }
+                                    }
                                 }
                                 div { class: "settings-card",
-                                    h3 { "Continuidade entre cenas" }
-                                    p { "Usa o último frame da cena anterior como referência da próxima." }
-                                    label { input { r#type: "checkbox", checked: continuity_enabled, onclick: toggle_continuity } " Ativar continuidade" }
-                                    span { class: "setting-value", "Configuração persistida por projeto" }
+                                    h3 { "Memória visual e continuidade" }
+                                    label { input { r#type: "checkbox", checked: visual_memory_enabled, onclick: toggle_visual_memory } " Ativar memória visual" }
+                                    label { input { r#type: "checkbox", checked: continuity_enabled, onclick: toggle_continuity } " Ativar continuidade entre cenas" }
+                                    label { input { r#type: "checkbox", checked: preserve_face, onclick: move |_| update_production_field("visualContinuity.preserveFace", (!preserve_face).into()) } " Preservar rosto" }
+                                    label { input { r#type: "checkbox", checked: preserve_wardrobe, onclick: move |_| update_production_field("visualContinuity.preserveBodyAndWardrobe", (!preserve_wardrobe).into()) } " Preservar corpo e figurino" }
+                                    label { input { r#type: "checkbox", checked: preserve_locations, onclick: move |_| update_production_field("visualContinuity.preserveLocations", (!preserve_locations).into()) } " Preservar cenários" }
+                                    label { input { r#type: "checkbox", checked: preserve_lighting, onclick: move |_| update_production_field("visualContinuity.preserveLightingAndPalette", (!preserve_lighting).into()) } " Preservar iluminação e paleta" }
+                                    label { input { r#type: "checkbox", checked: preserve_temporal, onclick: move |_| update_production_field("visualContinuity.preserveTemporalContinuity", (!preserve_temporal).into()) } " Preservar continuidade temporal" }
+                                    label { input { r#type: "checkbox", checked: use_previous_frame, onclick: move |_| update_production_field("visualContinuity.usePreviousSceneLastFrame", (!use_previous_frame).into()) } "Usar último frame da cena anterior" }
                                 }
                             }
-                            p { class: "chat-disclaimer", "As opções são armazenadas no SQLite Desktop ou na API do Web. A execução de geração ainda depende dos provedores configurados." }
+                            section { class: "section-block",
+                                div { class: "section-heading", h2 { "Bíblia visual do projeto" } }
+                                div { class: "planner-fields",
+                                    label { "Aparência dos personagens" }
+                                    textarea { rows: "3", value: "{bible_appearance}", oninput: move |e| update_production_field("visualBible.characterAppearance", e.value().into()) }
+                                    label { "Figurino" }
+                                    textarea { rows: "3", value: "{bible_wardrobe}", oninput: move |e| update_production_field("visualBible.wardrobe", e.value().into()) }
+                                    label { "Cenários e locais" }
+                                    textarea { rows: "3", value: "{bible_locations}", oninput: move |e| update_production_field("visualBible.locations", e.value().into()) }
+                                    label { "Iluminação" }
+                                    textarea { rows: "3", value: "{bible_lighting}", oninput: move |e| update_production_field("visualBible.lighting", e.value().into()) }
+                                    label { "Paleta de cores" }
+                                    textarea { rows: "3", value: "{bible_palette}", oninput: move |e| update_production_field("visualBible.colorPalette", e.value().into()) }
+                                    label { "Estilo cinematográfico" }
+                                    textarea { rows: "3", value: "{bible_style}", oninput: move |e| update_production_field("visualBible.cinematicStyle", e.value().into()) }
+                                }
+                            }
+                            div { class: "settings-grid",
+                                div { class: "settings-card",
+                                    h3 { "Pós-produção e auditoria" }
+                                    label { input { r#type: "checkbox", checked: frame_interpolation, onclick: move |_| update_production_field("enhancements.frameInterpolation", (!frame_interpolation).into()) } " Interpolação de frames" }
+                                    label { input { r#type: "checkbox", checked: upscaling, onclick: move |_| update_production_field("enhancements.upscaling", (!upscaling).into()) } " Upscaling" }
+                                    label { input { r#type: "checkbox", checked: quality_audit, onclick: move |_| update_production_field("enhancements.qualityAudit", (!quality_audit).into()) } " Auditoria de qualidade" }
+                                    p { class: "chat-disclaimer", "Estas opções são preferências persistidas. Elas não executam interpolação, upscaling ou auditoria até que um adaptador compatível seja conectado." }
+                                }
+                            }
                         }
                         if *section.read()=="storyboard" {
                             PageHeading { title: "Cenas e storyboard", subtitle: "Cenas deste projeto e seus estados de produção." }
