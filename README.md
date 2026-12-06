@@ -2,7 +2,7 @@
 
 Port independente do projeto [gerar-videos-multi-IA](https://github.com/elilopes/gerar-videos-multi-IA), com implementação Rust e interface Dioxus.
 
-> **Estado da migração:** fundação e arquitetura documentadas. Este repositório não declara paridade funcional com o sistema React original até que cada módulo seja portado e validado.
+> **Estado da migração:** a fundação de domínio e persistência está criada. O adaptador ComfyUI agora envia workflows pelo endpoint `/prompt` e consulta jobs em `/history/{prompt_id}`. Ainda não há paridade funcional completa com o sistema React original.
 
 ## Objetivos
 
@@ -12,7 +12,7 @@ Port independente do projeto [gerar-videos-multi-IA](https://github.com/elilopes
 - Preservar memória visual e continuidade entre cenas como opções independentes por projeto.
 - Manter integrações reais com provedores e ComfyUI, sem simular saldos, execuções ou arquivos gerados.
 
-## Arquitetura de destino
+## Arquitetura
 
 | Área | Tecnologia |
 |---|---|
@@ -21,25 +21,38 @@ Port independente do projeto [gerar-videos-multi-IA](https://github.com/elilopes
 | API local | Axum |
 | Persistência | SQLite + SQLx |
 | HTTP | Reqwest |
-| Segredos desktop | Keyring do sistema operacional |
 | Serialização | Serde |
-| Geração local | Adaptadores ComfyUI e provedores |
+| Geração local | Adaptadores de provedores e ComfyUI |
 
-## Funcionalidades a portar
+## Migração já realizada
 
-1. Projetos como raiz de conversas e mídias.
-2. Personagens, referências visuais e bíblia visual.
-3. Memória visual opcional por projeto.
-4. Continuidade opcional entre cenas, usando o último frame da cena anterior.
-5. Storyboard e orquestração multi-provedor.
-6. Resoluções 240p, 480p, 720p, 1080p, 1440p e 4K e qualidades Baixa, Padrão, Alta e Ultra.
-7. Cofre de credenciais, consultas oficiais de créditos e histórico de vídeos.
-8. Workflows ComfyUI, uploads de imagens, polling e captura de frames.
-9. Inicializadores de duplo clique para Windows, Linux e macOS.
+- Modelos de domínio para projetos, personagens, cenas e configurações de continuidade.
+- Persistência SQLite e migration inicial.
+- Memória visual e continuidade entre cenas com validações explícitas.
+- Catálogo de provedores migrado de `src/lib/providers.ts`; serviços sem adaptador real continuam marcados como `planned`.
+- Adaptador ComfyUI nativo: envio de workflow API, mapeamento configurável de nós para prompt/imagem/dimensões, leitura de `prompt_id`, polling do histórico e extração do primeiro arquivo de saída retornado pelo servidor.
+- Testes unitários do catálogo e da transformação de workflow.
+
+### Limitações atuais do adaptador ComfyUI
+
+- A imagem de referência precisa estar previamente disponível para o workflow/servidor ComfyUI; o upload multipart ainda não foi portado.
+- Captura automática do último frame de vídeos, encadeamento de cenas e mapeamento de áudio ainda não foram concluídos.
+- A URL de saída representa o primeiro arquivo retornado no histórico; a biblioteca de mídia e download persistente ainda precisam ser integrados.
+- Os demais provedores listados no catálogo não estão conectados. Nenhum saldo de crédito é inventado ou exibido como real.
+
+## Funcionalidades ainda a portar
+
+1. Interface completa do estúdio e navegação entre projetos, conversas e mídias.
+2. Personagens, referências visuais e bíblia visual na interface.
+3. Storyboard e orquestração multi-provedor.
+4. Resoluções 240p, 480p, 720p, 1080p, 1440p e 4K e qualidades Baixa, Padrão, Alta e Ultra na geração.
+5. Cofre de credenciais, consultas oficiais de créditos e histórico de vídeos por projeto.
+6. Upload de imagens para ComfyUI, captura de frames, continuidade automática e pipeline de produção.
+7. Inicializadores de duplo clique para Windows, Linux e macOS.
 
 ## Requisitos
 
-Rust stable e Cargo. Para Web, target `wasm32-unknown-unknown` e Dioxus CLI. Para Desktop, dependências nativas exigidas pelo Dioxus Desktop.
+Rust stable e Cargo. Para Web, target `wasm32-unknown-unknown`. Para Desktop, dependências nativas exigidas pelo Dioxus Desktop.
 
 ## Fonte de referência
 
