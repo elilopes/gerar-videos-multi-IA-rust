@@ -7,6 +7,7 @@ use std::sync::Arc;
 /// Implementations must preserve the same entity validation and JSON contract.
 #[async_trait(?Send)]
 pub trait WorkspaceStore {
+    async fn authenticate(&self, _password: &str) -> Result<()> { Ok(()) }
     async fn save(&self, entity: &str, value: &Value) -> Result<()>;
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>>;
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>>;
@@ -20,6 +21,10 @@ pub struct WorkspaceService {
 
 impl WorkspaceService {
     pub fn new(store: Arc<dyn WorkspaceStore>) -> Self { Self { store } }
+
+    pub async fn authenticate(&self, password: &str) -> Result<()> {
+        self.store.authenticate(password).await
+    }
 
     pub async fn save(&self, entity: &str, value: &Value) -> Result<()> {
         validate_entity(entity)?;
