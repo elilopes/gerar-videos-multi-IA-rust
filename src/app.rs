@@ -230,6 +230,8 @@ pub fn App() -> Element {
     let production_mode = current_project_settings.as_ref().and_then(|v|v.get("mode")).and_then(|v|v.as_str()).unwrap_or("hybrid");
     let production_budget = current_project_settings.as_ref().and_then(|v|v.get("budgetLimit")).and_then(|v|v.as_f64()).map(|v|v.to_string()).unwrap_or_default();
     let production_parallel = current_project_settings.as_ref().and_then(|v|v.get("maxParallel")).and_then(|v|v.as_u64()).unwrap_or(2);
+    let fallback_provider_id = current_project_settings.as_ref().and_then(|v|v.get("fallbackProviderId")).and_then(|v|v.as_str()).unwrap_or("");
+    let simultaneous_provider_ids = current_project_settings.as_ref().and_then(|v|v.get("simultaneousProviderIds")).and_then(|v|v.as_array()).map(|values|values.iter().filter_map(|v|v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
     let production_retries = current_project_settings.as_ref().and_then(|v|v.get("maxRetries")).and_then(|v|v.as_u64()).unwrap_or(1);
     let bible_appearance = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("characterAppearance")).and_then(|v|v.as_str()).unwrap_or("");
     let bible_wardrobe = current_project_settings.as_ref().and_then(|v|v.get("visualBible")).and_then(|v|v.get("wardrobe")).and_then(|v|v.as_str()).unwrap_or("");
@@ -692,6 +694,24 @@ pub fn App() -> Element {
                                         input { r#type: "number", min: "0", value: "{production_budget}", oninput: move |e| {
                                             let parsed = e.value().parse::<f64>().ok();
                                             persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "budgetLimit", parsed.map(serde_json::Value::from).unwrap_or(serde_json::Value::Null));
+                                        } }
+                                    }
+                                    label { "Provedor de fallback"
+                                        select { value: "{fallback_provider_id}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "fallbackProviderId", e.value().into()),
+                                            option { value: "", "Não definido" }
+                                            option { value: "comfyui", "ComfyUI" }
+                                            option { value: "openai", "OpenAI" }
+                                            option { value: "gemini", "Google Gemini" }
+                                            option { value: "veo", "Google Veo" }
+                                            option { value: "kling", "Kling" }
+                                            option { value: "runway", "Runway" }
+                                            option { value: "minimax", "MiniMax" }
+                                        }
+                                    }
+                                    label { "Provedores simultâneos (IDs separados por vírgula)"
+                                        input { value: "{simultaneous_provider_ids}", oninput: move |e| {
+                                            let ids = e.value().split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_string).collect::<Vec<_>>();
+                                            persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "simultaneousProviderIds", serde_json::json!(ids));
                                         } }
                                     }
                                     label { "Máximo de tarefas paralelas"
