@@ -1,4 +1,5 @@
 [package]
+autobins = false
 name = "multiai-film-studio"
 version = "0.1.0"
 edition = "2021"
@@ -34,3 +35,8 @@ web = ["dioxus/web"]
 [[bin]]
 name = "multiai-film-studio"
 path = "src/main.rs"
+
+[[bin]]
+name = "workspace_api"
+path = "src/bin/workspace_api.rs"
+required-features = ["desktop"]
