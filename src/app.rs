@@ -256,6 +256,7 @@ pub fn App() -> Element {
     let project_characters: Vec<UiCharacter> = characters.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
     let project_conversations: Vec<UiConversation> = conversations.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
     let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
+    let comfy_scenes_for_submit = project_scenes.clone();
     let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
     let current_comfy_diag = comfy_diagnostics.read().clone();
     let diag_device_name = current_comfy_diag.as_ref().and_then(|v|v.get("device_name")).and_then(|v|v.as_str()).unwrap_or("Não informado");
@@ -940,6 +941,7 @@ pub fn App() -> Element {
                                 }, "Validar workflow JSON" }
                                 button { class: "primary-button", disabled: *comfy_busy.read() || prompt.read().trim().is_empty(), onclick: move |_| {
                                     let url = comfy_url.read().clone();
+                                    let scene_snapshot = comfy_scenes_for_submit.clone();
                                     let project_id = comfy_project_id.read().clone();
                                     let scene_id = comfy_scene_id.read().clone();
                                     let Some(access) = workspace.read().clone() else { comfy_result.set("Armazenamento indisponível.".into()); return; };
@@ -977,12 +979,12 @@ pub fn App() -> Element {
                                                     Ok(job) => {
                                                         let now = chrono::Utc::now().to_rfc3339();
                                                         let video_id = uuid::Uuid::new_v4().to_string();
-                                                        let scene_title = project_scenes.iter().find(|s|s.id==scene_id).map(|s|s.title.clone()).unwrap_or_else(||"Vídeo ComfyUI".into());
+                                                        let scene_title = scene_snapshot.iter().find(|s|s.id==scene_id).map(|s|s.title.clone()).unwrap_or_else(||"Vídeo ComfyUI".into());
                                                         let video_record = serde_json::json!({
                                                             "id":video_id,"projectId":project_id,"sceneId":scene_id,"title":scene_title,
                                                             "provider":"ComfyUI","status":"queued","resolution":format!("{width_value}x{height_value}"),
                                                             "quality":quality.read().clone(),"durationSeconds":0,"variantsCount":1,"audioMode":"with-audio",
-                                                            "characterIds":project_scenes.iter().find(|s|s.id==scene_id).map(|s|s.character_ids.clone()).unwrap_or_default(),
+                                                            "characterIds":scene_snapshot.iter().find(|s|s.id==scene_id).map(|s|s.character_ids.clone()).unwrap_or_default(),
                                                             "url":"","createdAt":now
                                                         });
                                                         let record = serde_json::json!({
