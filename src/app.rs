@@ -117,9 +117,9 @@ pub fn App() -> Element {
         .find(|v| v.get("projectId").and_then(|x|x.as_str()) == Some(active_project.read().as_str()))
         .cloned();
     let visual_memory_enabled = current_project_settings.as_ref()
-        .and_then(|v|v.get("visualMemoryEnabled")).and_then(|v|v.as_bool()).unwrap_or(true);
+        .and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("visualMemoryEnabled")).and_then(|v|v.as_bool()).unwrap_or(false);
     let continuity_enabled = current_project_settings.as_ref()
-        .and_then(|v|v.get("continuityEnabled")).and_then(|v|v.as_bool()).unwrap_or(true);
+        .and_then(|v|v.get("visualContinuity")).and_then(|v|v.get("sceneContinuityEnabled")).and_then(|v|v.as_bool()).unwrap_or(false);
     let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
     let project_id = active_project.read().clone();
     let project_scenes: Vec<UiScene> = scenes.read().iter().filter(|s| s.project_id == project_id).cloned().collect();
@@ -242,37 +242,51 @@ pub fn App() -> Element {
             Err(e)=>comfy_result.set(format!("Falha ao salvar configurações: {e}")),
         }});
     };
-    let toggle_visual_memory = move |_| {
+    let update_production_field = move |path: &'static str, value: serde_json::Value| {
         let project_id = active_project.read().clone();
+        if project_id.is_empty() { return; }
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
-        let enabled = !visual_memory_enabled;
-        let record = serde_json::json!({"id":project_id,"projectId":project_id,"visualMemoryEnabled":enabled,"continuityEnabled":continuity_enabled});
+        let mut record = production_settings.read().iter()
+            .find(|v| v.get("projectId").and_then(|x|x.as_str()) == Some(project_id.as_str()))
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({
+                "id":project_id,"projectId":project_id,"mode":"hybrid","budgetLimit":null,
+                "maxParallel":2,"maxRetries":1,"fallbackProviderId":"","simultaneousProviderIds":[],
+                "sceneProviderIds":{},"visualBible":{},
+                "visualContinuity":{"visualMemoryEnabled":false,"sceneContinuityEnabled":false,
+                    "preserveFace":true,"preserveBodyAndWardrobe":true,"preserveLocations":true,
+                    "preserveLightingAndPalette":true,"preserveTemporalContinuity":true,"usePreviousSceneLastFrame":true},
+                "enhancements":{"frameInterpolation":false,"interpolationTargetFps":30,
+                    "upscaling":false,"upscalingTarget":"1080p","qualityAudit":false,
+                    "auditDeformations":true,"auditCharacterConsistency":true,"auditCorruptedFrames":true,
+                    "auditFlicker":true,"auditAudio":true,"socialAspectRatios":["16:9"]},
+                "updatedAt":chrono::Utc::now().to_rfc3339()
+            }));
+        if let Some((section,key)) = path.split_once('.') {
+            if !record.get(section).is_some_and(|v|v.is_object()) { record[section] = serde_json::json!({}); }
+            record[section][key] = value;
+        } else {
+            record[path] = value;
+        }
+        record["updatedAt"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
         spawn(async move {
             match access.save("production_settings",&record).await {
                 Ok(()) => {
                     let mut all = production_settings.write();
                     if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record.clone()); }
-                    notice.set("Memória visual atualizada.".into());
+                    notice.set("Configuração de produção salva.".into());
                 }
-                Err(e) => notice.set(format!("Falha ao salvar memória visual: {e}")),
+                Err(e) => notice.set(format!("Falha ao salvar configuração de produção: {e}")),
             }
         });
     };
-    let toggle_continuity = move |_| {
-        let project_id = active_project.read().clone();
-        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
-        let enabled = !continuity_enabled;
-        let record = serde_json::json!({"id":project_id,"projectId":project_id,"visualMemoryEnabled":visual_memory_enabled,"continuityEnabled":enabled});
-        spawn(async move {
-            match access.save("production_settings",&record).await {
-                Ok(()) => {
-                    let mut all = production_settings.write();
-                    if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record.clone()); }
-                    notice.set("Continuidade entre cenas atualizada.".into());
-                }
-                Err(e) => notice.set(format!("Falha ao salvar continuidade: {e}")),
-            }
-        });
+    let toggle_visual_memory = {
+        let update = update_production_field;
+        move |_| update("visualContinuity.visualMemoryEnabled", serde_json::Value::Bool(!visual_memory_enabled))
+    };
+    let toggle_continuity = {
+        let update = update_production_field;
+        move |_| update("visualContinuity.sceneContinuityEnabled", serde_json::Value::Bool(!continuity_enabled))
     };
     rsx! {
         style { "{STYLES}" }
