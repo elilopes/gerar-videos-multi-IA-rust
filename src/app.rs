@@ -917,7 +917,12 @@ pub fn App() -> Element {
                                             provider_secret_configured.set(existing.as_ref().and_then(|v|v.get("credentialConfigured")).and_then(|v|v.as_bool()).unwrap_or(false));
                                             if let Some(access) = workspace.read().clone() {
                                                 let key_id=id.clone();
-                                                spawn(async move { provider_secret_configured.set(access.has_secret(&key_id).await.unwrap_or(false)); });
+                                                spawn(async move {
+                                                    match access.has_secret(&key_id).await {
+                                                        Ok(configured) => provider_secret_configured.set(configured),
+                                                        Err(error) => notice.set(format!("Cofre de credenciais indisponível: {error}")),
+                                                    }
+                                                });
                                             }
                                             provider_modal.set(id.clone());
                                         }
