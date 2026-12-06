@@ -393,7 +393,7 @@ pub fn App() -> Element {
                                 for asset in media_assets.read().iter().filter(|a| a.get("projectId").and_then(|v|v.as_str()) == Some(active_project.read().as_str())) {
                                     article { class: "video-row",
                                         div { class: "video-thumb", "▧" },
-                                        div { strong { {asset.get("fileName").and_then(|v|v.as_str()).unwrap_or("Arquivo")} }, small { "{asset.get("mimeType").and_then(|v|v.as_str()).unwrap_or("tipo desconhecido")} · {asset.get("sizeBytes").and_then(|v|v.as_u64()).unwrap_or(0)} bytes" } }
+                                        div { strong { {asset.get("fileName").and_then(|v|v.as_str()).unwrap_or("Arquivo")} }, small { {asset.get("mimeType").and_then(|v|v.as_str()).unwrap_or("tipo desconhecido")} } " · " {asset.get("sizeBytes").and_then(|v|v.as_u64()).unwrap_or(0)} " bytes" } }
                                     }
                                 }
                             }
