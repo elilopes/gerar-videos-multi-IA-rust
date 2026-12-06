@@ -400,51 +400,13 @@ pub fn App() -> Element {
             Err(e)=>comfy_result.set(format!("Falha ao salvar configurações: {e}")),
         }});
     };
-    let update_production_field = move |path: &'static str, value: serde_json::Value| {
-        let project_id = active_project.read().clone();
-        if project_id.is_empty() { return; }
-        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
-        let mut record = production_settings.read().iter()
-            .find(|v| v.get("projectId").and_then(|x|x.as_str()) == Some(project_id.as_str()))
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!({
-                "id":project_id,"projectId":project_id,"mode":"hybrid","budgetLimit":null,
-                "maxParallel":2,"maxRetries":1,"fallbackProviderId":"","simultaneousProviderIds":[],
-                "sceneProviderIds":{},"visualBible":{},
-                "visualContinuity":{"visualMemoryEnabled":false,"sceneContinuityEnabled":false,
-                    "preserveFace":true,"preserveBodyAndWardrobe":true,"preserveLocations":true,
-                    "preserveLightingAndPalette":true,"preserveTemporalContinuity":true,"usePreviousSceneLastFrame":true},
-                "enhancements":{"frameInterpolation":false,"interpolationTargetFps":30,
-                    "upscaling":false,"upscalingTarget":"1080p","qualityAudit":false,
-                    "auditDeformations":true,"auditCharacterConsistency":true,"auditCorruptedFrames":true,
-                    "auditFlicker":true,"auditAudio":true,"socialAspectRatios":["16:9"]},
-                "updatedAt":chrono::Utc::now().to_rfc3339()
-            }));
-        if let Some((section,key)) = path.split_once('.') {
-            if !record.get(section).is_some_and(|v|v.is_object()) { record[section] = serde_json::json!({}); }
-            record[section][key] = value;
-        } else {
-            record[path] = value;
-        }
-        record["updatedAt"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
-        spawn(async move {
-            match access.save("production_settings",&record).await {
-                Ok(()) => {
-                    let mut all = production_settings.write();
-                    if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record.clone()); }
-                    notice.set("Configuração de produção salva.".into());
-                }
-                Err(e) => notice.set(format!("Falha ao salvar configuração de produção: {e}")),
-            }
-        });
+    let toggle_visual_memory = move |_| {
+        persist_production_field(workspace, production_settings, notice, active_project.read().clone(),
+            "visualContinuity.visualMemoryEnabled", serde_json::Value::Bool(!visual_memory_enabled));
     };
-    let toggle_visual_memory = {
-        let update = update_production_field;
-        move |_| update("visualContinuity.visualMemoryEnabled", serde_json::Value::Bool(!visual_memory_enabled))
-    };
-    let toggle_continuity = {
-        let update = update_production_field;
-        move |_| update("visualContinuity.sceneContinuityEnabled", serde_json::Value::Bool(!continuity_enabled))
+    let toggle_continuity = move |_| {
+        persist_production_field(workspace, production_settings, notice, active_project.read().clone(),
+            "visualContinuity.sceneContinuityEnabled", serde_json::Value::Bool(!continuity_enabled));
     };
     rsx! {
         style { "{STYLES}" }
@@ -574,7 +536,7 @@ pub fn App() -> Element {
                                 div { class: "settings-card",
                                     h3 { "Orquestração de provedores" }
                                     label { "Modo de produção"
-                                        select { value: "{production_mode}", oninput: move |e| update_production_field("mode", e.value().into()),
+                                        select { value: "{production_mode}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "mode", e.value().into()),
                                             option { value: "automatic", "Automático" }
                                             option { value: "manual", "Manual" }
                                             option { value: "hybrid", "Híbrido" }
@@ -584,51 +546,51 @@ pub fn App() -> Element {
                                     label { "Limite de orçamento (0 = sem limite)"
                                         input { r#type: "number", min: "0", value: "{production_budget}", oninput: move |e| {
                                             let parsed = e.value().parse::<f64>().ok();
-                                            update_production_field("budgetLimit", parsed.map(serde_json::Value::from).unwrap_or(serde_json::Value::Null));
+                                            persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "budgetLimit", parsed.map(serde_json::Value::from).unwrap_or(serde_json::Value::Null));
                                         } }
                                     }
                                     label { "Máximo de tarefas paralelas"
-                                        input { r#type: "number", min: "1", max: "32", value: "{production_parallel}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { update_production_field("maxParallel", v.into()); } }
+                                        input { r#type: "number", min: "1", max: "32", value: "{production_parallel}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "maxParallel", v.into()); } }
                                     }
                                     label { "Tentativas por tarefa"
-                                        input { r#type: "number", min: "0", max: "10", value: "{production_retries}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { update_production_field("maxRetries", v.into()); } }
+                                        input { r#type: "number", min: "0", max: "10", value: "{production_retries}", oninput: move |e| if let Ok(v)=e.value().parse::<u64>() { persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "maxRetries", v.into()); } }
                                     }
                                 }
                                 div { class: "settings-card",
                                     h3 { "Memória visual e continuidade" }
                                     label { input { r#type: "checkbox", checked: visual_memory_enabled, onclick: toggle_visual_memory } " Ativar memória visual" }
                                     label { input { r#type: "checkbox", checked: continuity_enabled, onclick: toggle_continuity } " Ativar continuidade entre cenas" }
-                                    label { input { r#type: "checkbox", checked: preserve_face, onclick: move |_| update_production_field("visualContinuity.preserveFace", (!preserve_face).into()) } " Preservar rosto" }
-                                    label { input { r#type: "checkbox", checked: preserve_wardrobe, onclick: move |_| update_production_field("visualContinuity.preserveBodyAndWardrobe", (!preserve_wardrobe).into()) } " Preservar corpo e figurino" }
-                                    label { input { r#type: "checkbox", checked: preserve_locations, onclick: move |_| update_production_field("visualContinuity.preserveLocations", (!preserve_locations).into()) } " Preservar cenários" }
-                                    label { input { r#type: "checkbox", checked: preserve_lighting, onclick: move |_| update_production_field("visualContinuity.preserveLightingAndPalette", (!preserve_lighting).into()) } " Preservar iluminação e paleta" }
-                                    label { input { r#type: "checkbox", checked: preserve_temporal, onclick: move |_| update_production_field("visualContinuity.preserveTemporalContinuity", (!preserve_temporal).into()) } " Preservar continuidade temporal" }
-                                    label { input { r#type: "checkbox", checked: use_previous_frame, onclick: move |_| update_production_field("visualContinuity.usePreviousSceneLastFrame", (!use_previous_frame).into()) } "Usar último frame da cena anterior" }
+                                    label { input { r#type: "checkbox", checked: preserve_face, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.preserveFace", (!preserve_face).into()) } " Preservar rosto" }
+                                    label { input { r#type: "checkbox", checked: preserve_wardrobe, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.preserveBodyAndWardrobe", (!preserve_wardrobe).into()) } " Preservar corpo e figurino" }
+                                    label { input { r#type: "checkbox", checked: preserve_locations, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.preserveLocations", (!preserve_locations).into()) } " Preservar cenários" }
+                                    label { input { r#type: "checkbox", checked: preserve_lighting, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.preserveLightingAndPalette", (!preserve_lighting).into()) } " Preservar iluminação e paleta" }
+                                    label { input { r#type: "checkbox", checked: preserve_temporal, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.preserveTemporalContinuity", (!preserve_temporal).into()) } " Preservar continuidade temporal" }
+                                    label { input { r#type: "checkbox", checked: use_previous_frame, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualContinuity.usePreviousSceneLastFrame", (!use_previous_frame).into()) } "Usar último frame da cena anterior" }
                                 }
                             }
                             section { class: "section-block",
                                 div { class: "section-heading", h2 { "Bíblia visual do projeto" } }
                                 div { class: "planner-fields",
                                     label { "Aparência dos personagens" }
-                                    textarea { rows: "3", value: "{bible_appearance}", oninput: move |e| update_production_field("visualBible.characterAppearance", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_appearance}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.characterAppearance", e.value().into()) }
                                     label { "Figurino" }
-                                    textarea { rows: "3", value: "{bible_wardrobe}", oninput: move |e| update_production_field("visualBible.wardrobe", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_wardrobe}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.wardrobe", e.value().into()) }
                                     label { "Cenários e locais" }
-                                    textarea { rows: "3", value: "{bible_locations}", oninput: move |e| update_production_field("visualBible.locations", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_locations}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.locations", e.value().into()) }
                                     label { "Iluminação" }
-                                    textarea { rows: "3", value: "{bible_lighting}", oninput: move |e| update_production_field("visualBible.lighting", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_lighting}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.lighting", e.value().into()) }
                                     label { "Paleta de cores" }
-                                    textarea { rows: "3", value: "{bible_palette}", oninput: move |e| update_production_field("visualBible.colorPalette", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_palette}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.colorPalette", e.value().into()) }
                                     label { "Estilo cinematográfico" }
-                                    textarea { rows: "3", value: "{bible_style}", oninput: move |e| update_production_field("visualBible.cinematicStyle", e.value().into()) }
+                                    textarea { rows: "3", value: "{bible_style}", oninput: move |e| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "visualBible.cinematicStyle", e.value().into()) }
                                 }
                             }
                             div { class: "settings-grid",
                                 div { class: "settings-card",
                                     h3 { "Pós-produção e auditoria" }
-                                    label { input { r#type: "checkbox", checked: frame_interpolation, onclick: move |_| update_production_field("enhancements.frameInterpolation", (!frame_interpolation).into()) } " Interpolação de frames" }
-                                    label { input { r#type: "checkbox", checked: upscaling, onclick: move |_| update_production_field("enhancements.upscaling", (!upscaling).into()) } " Upscaling" }
-                                    label { input { r#type: "checkbox", checked: quality_audit, onclick: move |_| update_production_field("enhancements.qualityAudit", (!quality_audit).into()) } " Auditoria de qualidade" }
+                                    label { input { r#type: "checkbox", checked: frame_interpolation, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "enhancements.frameInterpolation", (!frame_interpolation).into()) } " Interpolação de frames" }
+                                    label { input { r#type: "checkbox", checked: upscaling, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "enhancements.upscaling", (!upscaling).into()) } " Upscaling" }
+                                    label { input { r#type: "checkbox", checked: quality_audit, onclick: move |_| persist_production_field(workspace, production_settings, notice, active_project.read().clone(), "enhancements.qualityAudit", (!quality_audit).into()) } " Auditoria de qualidade" }
                                     p { class: "chat-disclaimer", "Estas opções são preferências persistidas. Elas não executam interpolação, upscaling ou auditoria até que um adaptador compatível seja conectado." }
                                 }
                             }
@@ -875,6 +837,59 @@ pub fn App() -> Element {
             }
         }
     }
+}
+
+
+fn persist_production_field(
+    mut workspace: Signal<Option<WorkspaceService>>,
+    mut production_settings: Signal<Vec<serde_json::Value>>,
+    mut notice: Signal<String>,
+    project_id: String,
+    path: &'static str,
+    value: serde_json::Value,
+) {
+    if project_id.is_empty() { return; }
+    let Some(access) = workspace.read().clone() else {
+        notice.set("Armazenamento indisponível.".into());
+        return;
+    };
+    let mut record = production_settings.read().iter()
+        .find(|v| v.get("projectId").and_then(|x|x.as_str()) == Some(project_id.as_str()))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({
+            "id":project_id,"projectId":project_id,"mode":"hybrid","budgetLimit":null,
+            "maxParallel":2,"maxRetries":1,"fallbackProviderId":"","simultaneousProviderIds":[],
+            "sceneProviderIds":{},"visualBible":{},
+            "visualContinuity":{"visualMemoryEnabled":false,"sceneContinuityEnabled":false,
+                "preserveFace":true,"preserveBodyAndWardrobe":true,"preserveLocations":true,
+                "preserveLightingAndPalette":true,"preserveTemporalContinuity":true,"usePreviousSceneLastFrame":true},
+            "enhancements":{"frameInterpolation":false,"interpolationTargetFps":30,
+                "upscaling":false,"upscalingTarget":"1080p","qualityAudit":false,
+                "auditDeformations":true,"auditCharacterConsistency":true,"auditCorruptedFrames":true,
+                "auditFlicker":true,"auditAudio":true,"socialAspectRatios":["16:9"]},
+            "updatedAt":chrono::Utc::now().to_rfc3339()
+        }));
+    if let Some((section,key)) = path.split_once('.') {
+        if !record.get(section).is_some_and(|v|v.is_object()) { record[section] = serde_json::json!({}); }
+        record[section][key] = value;
+    } else {
+        record[path] = value;
+    }
+    record["updatedAt"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
+    spawn(async move {
+        match access.save("production_settings",&record).await {
+            Ok(()) => {
+                let mut all = production_settings.write();
+                if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) {
+                    *existing=record.clone();
+                } else {
+                    all.push(record.clone());
+                }
+                notice.set("Configuração de produção salva.".into());
+            }
+            Err(e) => notice.set(format!("Falha ao salvar configuração de produção: {e}")),
+        }
+    });
 }
 
 #[component]
