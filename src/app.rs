@@ -99,6 +99,14 @@ pub fn App() -> Element {
     let mut project_genre = use_signal(|| "Drama".to_string());
     let mut item_title = use_signal(String::new);
     let mut item_description = use_signal(String::new);
+    let mut item_reference_image = use_signal(String::new);
+    let mut selected_character_ids = use_signal(Vec::<String>::new);
+    let mut video_scene_id = use_signal(String::new);
+    let mut video_duration = use_signal(|| "5".to_string());
+    let mut video_variants = use_signal(|| "1".to_string());
+    let mut video_audio = use_signal(|| "with-audio".to_string());
+    let mut video_source_image = use_signal(String::new);
+    let mut video_character_ids = use_signal(Vec::<String>::new);
     let mut comfy_url = use_signal(|| "http://127.0.0.1:8188".to_string());
     let mut comfy_workflow = use_signal(String::new);
     let mut comfy_prompt_node = use_signal(String::new);
@@ -213,7 +221,7 @@ pub fn App() -> Element {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; projeto não criado.".into()); return; };
-        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new() };
+        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new(), reference_image: String::new() };
         let record = match serde_json::to_value(&project) { Ok(v) => v, Err(e) => { notice.set(e.to_string()); return; } };
         spawn(async move {
             match access.save("project", &record).await {
@@ -232,24 +240,33 @@ pub fn App() -> Element {
         let description = item_description.read().clone();
         let video_resolution = resolution.read().clone();
         let video_quality = quality.read().clone();
+        let reference_image = item_reference_image.read().clone();
+        let scene_character_ids = selected_character_ids.read().clone();
+        let selected_scene_id = video_scene_id.read().clone();
+        let duration = video_duration.read().parse::<u64>().unwrap_or(5);
+        let variants = video_variants.read().parse::<u64>().unwrap_or(1);
+        let audio_mode = video_audio.read().clone();
+        let source_image = video_source_image.read().clone();
+        let selected_video_characters = video_character_ids.read().clone();
+        let created_at = chrono::Utc::now().to_rfc3339();
         let (entity, record) = match kind.as_str() {
-            "scene" => ("scene", serde_json::json!({"id":id,"projectId":project_id,"title":title,"synopsis":description,"status":"draft"})),
-            "character" => ("character", serde_json::json!({"id":id,"projectId":project_id,"name":title,"description":description,"reference_image":""})),
-            "conversation" => ("conversation", serde_json::json!({"id":id,"projectId":project_id,"title":title})),
-            "video" => ("video", serde_json::json!({"id":id,"projectId":project_id,"title":title,"status":"draft","resolution":video_resolution,"quality":video_quality})),
+            "scene" => ("scene", serde_json::json!({"id":id,"projectId":project_id,"title":title,"synopsis":description,"status":"draft","characterIds":scene_character_ids,"createdAt":created_at})),
+            "character" => ("character", serde_json::json!({"id":id,"projectId":project_id,"name":title,"description":description,"visualIdentity":description,"referenceImage":reference_image})),
+            "conversation" => ("conversation", serde_json::json!({"id":id,"projectId":project_id,"title":title,"createdAt":created_at,"updatedAt":created_at})),
+            "video" => ("video", serde_json::json!({"id":id,"projectId":project_id,"sceneId":selected_scene_id,"title":title,"provider":"Não selecionado","status":"draft","resolution":video_resolution,"quality":video_quality,"durationSeconds":duration,"variantsCount":variants,"audioMode":audio_mode,"sourceImage":source_image,"characterIds":selected_video_characters,"createdAt":created_at})),
             _ => { notice.set("Tipo de registro inválido.".into()); return; }
         };
         spawn(async move {
             match access.save(entity, &record).await {
                 Ok(()) => {
                     match kind.as_str() {
-                        "scene" => scenes.write().push(UiScene { id, project_id, title, synopsis: description, status: "draft".into() }),
-                        "character" => characters.write().push(UiCharacter { id, project_id, name: title, description, reference_image: String::new() }),
-                        "conversation" => { conversations.write().push(UiConversation { id: id.clone(), project_id, title }); active_conversation.set(id); },
-                        "video" => videos.write().push(UiVideo { id, project_id, title, status: "draft".into(), resolution: video_resolution, quality: video_quality }),
+                        "scene" => scenes.write().push(UiScene { id, project_id, title, synopsis: description, status: "draft".into(), character_ids: scene_character_ids, created_at }),
+                        "character" => characters.write().push(UiCharacter { id, project_id, name: title, description: description.clone(), visual_identity: description, reference_image }),
+                        "conversation" => { conversations.write().push(UiConversation { id: id.clone(), project_id, title, created_at: created_at.clone(), updated_at: created_at }); active_conversation.set(id); },
+                        "video" => videos.write().push(UiVideo { id, project_id, title, status: "draft".into(), resolution: video_resolution, quality: video_quality, scene_id: selected_scene_id, duration_seconds: duration, variants_count: variants, audio_mode, source_image, character_ids: selected_video_characters, provider: "Não selecionado".into(), url: String::new(), created_at }),
                         _ => {}
                     }
-                    item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
+                    item_title.set(String::new()); item_description.set(String::new()); item_reference_image.set(String::new()); selected_character_ids.set(Vec::new()); video_source_image.set(String::new()); video_character_ids.set(Vec::new()); video_scene_id.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
                 },
                 Err(e) => notice.set(format!("Falha ao salvar registro: {e}")),
             }
