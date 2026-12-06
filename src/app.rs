@@ -6,16 +6,78 @@ use std::sync::Arc;
 const STYLES: &str = include_str!("../assets/styles.css");
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct UiProject { id: String, title: String, genre: String, description: String }
+struct UiProject {
+    id: String,
+    title: String,
+    genre: String,
+    description: String,
+    #[serde(default, rename = "referenceImage")]
+    reference_image: String,
+}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct UiScene { id: String, #[serde(rename = "projectId")] project_id: String, title: String, synopsis: String, status: String }
+struct UiScene {
+    id: String,
+    #[serde(rename = "projectId")]
+    project_id: String,
+    title: String,
+    synopsis: String,
+    status: String,
+    #[serde(default, rename = "characterIds")]
+    character_ids: Vec<String>,
+    #[serde(default, rename = "createdAt")]
+    created_at: String,
+}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct UiCharacter { id: String, #[serde(rename = "projectId")] project_id: String, name: String, description: String, reference_image: String }
+struct UiCharacter {
+    id: String,
+    #[serde(rename = "projectId")]
+    project_id: String,
+    name: String,
+    description: String,
+    #[serde(default, rename = "visualIdentity")]
+    visual_identity: String,
+    #[serde(default, rename = "referenceImage")]
+    reference_image: String,
+}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct UiConversation { id: String, #[serde(rename = "projectId")] project_id: String, title: String }
+struct UiConversation {
+    id: String,
+    #[serde(rename = "projectId")]
+    project_id: String,
+    title: String,
+    #[serde(default, rename = "createdAt")]
+    created_at: String,
+    #[serde(default, rename = "updatedAt")]
+    updated_at: String,
+}
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct UiVideo { id: String, #[serde(rename = "projectId")] project_id: String, title: String, status: String, resolution: String, quality: String }
-
+struct UiVideo {
+    id: String,
+    #[serde(rename = "projectId")]
+    project_id: String,
+    title: String,
+    status: String,
+    resolution: String,
+    quality: String,
+    #[serde(default, rename = "sceneId")]
+    scene_id: String,
+    #[serde(default, rename = "durationSeconds")]
+    duration_seconds: u64,
+    #[serde(default, rename = "variantsCount")]
+    variants_count: u64,
+    #[serde(default, rename = "audioMode")]
+    audio_mode: String,
+    #[serde(default, rename = "sourceImage")]
+    source_image: String,
+    #[serde(default, rename = "characterIds")]
+    character_ids: Vec<String>,
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default, rename = "createdAt")]
+    created_at: String,
+}
 #[component]
 pub fn App() -> Element {
     let mut page = use_signal(|| "overview".to_string());
