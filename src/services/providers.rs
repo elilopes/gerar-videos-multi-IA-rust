@@ -1,4 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
+use base64::Engine;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -101,7 +102,7 @@ impl ComfyUiProvider {
         Self { base_url: base_url.into().trim_end_matches('/').to_owned(), workflow, mappings, client: reqwest::Client::new() }
     }
 
-    fn workflow_for(&self, request: &ProviderRequest) -> Result<Value> {
+    fn workflow_for(&self, request: &ProviderRequest, uploaded_image: Option<&str>) -> Result<Value> {
         if !self.workflow.is_object() {
             bail!("O workflow do ComfyUI deve ser um objeto no formato API.");
         }
@@ -118,10 +119,39 @@ impl ComfyUiProvider {
         }
         set_node_input(&mut workflow, self.mappings.width.as_ref(), json!(request.width.unwrap_or(1024)))?;
         set_node_input(&mut workflow, self.mappings.height.as_ref(), json!(request.height.unwrap_or(1024)))?;
-        if let Some(image) = request.reference_images.first() {
+        if let Some(image) = uploaded_image {
             set_node_input(&mut workflow, self.mappings.image.as_ref(), json!(image))?;
         }
         Ok(workflow)
+    }
+
+    async fn upload_reference_image(&self, data_url: &str) -> Result<String> {
+        if !data_url.starts_with("data:") {
+            // A non-data value is treated as an existing ComfyUI input filename.
+            // Arbitrary remote URLs are not silently passed to LoadImage nodes.
+            if data_url.starts_with("http://") || data_url.starts_with("https://") {
+                bail!("A imagem de referência precisa ser enviada como Data URL ou já existir no diretório de entrada do ComfyUI.");
+            }
+            return Ok(data_url.to_owned());
+        }
+        let (header, encoded) = data_url.split_once(",").ok_or_else(|| anyhow!("Data URL de imagem inválida."))?;
+        if !header.ends_with(";base64") { bail!("A imagem de referência precisa usar codificação base64."); }
+        let mime = header.strip_prefix("data:").and_then(|v| v.strip_suffix(";base64")).unwrap_or("image/png");
+        if !mime.starts_with("image/") { bail!("O arquivo enviado não é uma imagem."); }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).context("Base64 da imagem de referência inválido")?;
+        if bytes.is_empty() { bail!("A imagem de referência está vazia."); }
+        if bytes.len() > 8 * 1024 * 1024 { bail!("A imagem de referência excede o limite de 8 MB."); }
+        let extension = match mime { "image/jpeg" => "jpg", "image/webp" => "webp", "image/gif" => "gif", _ => "png" };
+        let filename = format!("multiai-reference-{}.{}", Uuid::new_v4(), extension);
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(filename).mime_str(mime).context("MIME de imagem inválido")?;
+        let form = reqwest::multipart::Form::new().part("image", part).text("overwrite", "true");
+        let response = self.client.post(self.endpoint("/upload/image")?).multipart(form).send().await.context("Falha no upload multipart da imagem para ComfyUI")?;
+        let status = response.status();
+        let body: Value = response.json().await.context("ComfyUI retornou resposta inválida no upload da imagem")?;
+        if !status.is_success() { bail!("ComfyUI recusou o upload (HTTP {status}): {}", body.get("error").and_then(Value::as_str).unwrap_or("erro não especificado")); }
+        let name = body.get("name").and_then(Value::as_str).ok_or_else(|| anyhow!("ComfyUI não retornou o nome da imagem enviada."))?;
+        let subfolder = body.get("subfolder").and_then(Value::as_str).unwrap_or("");
+        Ok(if subfolder.is_empty() { name.to_owned() } else { format!("{subfolder}/{name}") })
     }
 
     fn endpoint(&self, path: &str) -> Result<String> {
@@ -148,7 +178,8 @@ impl VideoProvider for ComfyUiProvider {
     fn id(&self) -> &'static str { "comfyui" }
 
     async fn submit(&self, request: ProviderRequest) -> Result<ProviderJob> {
-        let workflow = self.workflow_for(&request)?;
+        let uploaded_image = if let Some(reference) = request.reference_images.first() { Some(self.upload_reference_image(reference).await?) } else { None };
+        let workflow = self.workflow_for(&request, uploaded_image.as_deref())?;
         let client_id = Uuid::new_v4().to_string();
         let url = self.endpoint("/prompt")?;
         let response = self.client.post(url)
