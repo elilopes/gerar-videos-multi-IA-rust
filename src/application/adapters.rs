@@ -24,7 +24,7 @@ impl WorkspaceStore for SqliteWorkspaceStore {
     async fn save(&self, entity: &str, value: &Value) -> Result<()> { self.repository.save(entity, value).await }
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>> { self.repository.list(entity, project_id).await }
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>> { self.repository.get(entity, id).await }
-    async fn delete(&self, entity: &str, id: &str) -> Result<()> { self.repository.delete(entity, id).await }
+    async fn delete(&self, entity: &str, id: &str) -> Result<()> { self.repository.delete(entity, id).await.map(|_| ()) }
 }
 
 /// Browser adapter. Requests same-origin API routes; browser session cookies are
