@@ -15,6 +15,6 @@ mod crate_api {
     use std::net::SocketAddr;
 
     pub async fn run(database_url: &str, address: SocketAddr) -> anyhow::Result<()> {
-        multiai_film_studio_rust::application::http_api::serve(database_url, address).await
+        multiai_film_studio::application::http_api::serve(database_url, address).await
     }
 }
