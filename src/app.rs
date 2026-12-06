@@ -101,27 +101,49 @@ pub fn App() -> Element {
     let create_project = move |_| {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
-        let id = uuid::Uuid::new_v4().to_string();
-        projects.write().push(UiProject { id: id.clone(), title, genre: project_genre.read().clone(), description: String::new() });
-        project_title.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into());
-        notice.set("Projeto criado nesta sessão.".into());
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; projeto não criado.".into()); return; };
+        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new() };
+        let record = match serde_json::to_value(&project) { Ok(v) => v, Err(e) => { notice.set(e.to_string()); return; } };
+        spawn(async move {
+            match access.save("project", &record).await {
+                Ok(()) => { let id = project.id.clone(); projects.write().push(project); project_title.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into()); notice.set("Projeto salvo no armazenamento compartilhado.".into()); },
+                Err(e) => notice.set(format!("Falha ao salvar projeto: {e}")),
+            }
+        });
     };
     let create_item = move |_| {
         let title = item_title.read().trim().to_string();
-        if title.is_empty() || active_project.read().is_empty() { return; }
+        let project_id = active_project.read().clone();
+        let kind = modal.read().clone();
+        if title.is_empty() || project_id.is_empty() { return; }
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; registro não criado.".into()); return; };
         let id = uuid::Uuid::new_v4().to_string();
-        match modal.read().as_str() {
-            "scene" => scenes.write().push(UiScene { id, project_id: active_project.read().clone(), title, synopsis: item_description.read().clone(), status: "draft".into() }),
-            "character" => characters.write().push(UiCharacter { id, project_id: active_project.read().clone(), name: title, description: item_description.read().clone(), reference_image: String::new() }),
-            "conversation" => conversations.write().push(UiConversation { id: id.clone(), project_id: active_project.read().clone(), title }),
-            "video" => videos.write().push(UiVideo { id, project_id: active_project.read().clone(), title, status: "draft".into(), resolution: resolution.read().clone(), quality: quality.read().clone() }),
-            _ => {}
-        }
-        if modal.read().as_str() == "conversation" { active_conversation.set(id); }
-        item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new());
-        notice.set("Item criado na interface.".into());
+        let description = item_description.read().clone();
+        let video_resolution = resolution.read().clone();
+        let video_quality = quality.read().clone();
+        let (entity, record) = match kind.as_str() {
+            "scene" => ("scene", serde_json::json!({"id":id,"projectId":project_id,"title":title,"synopsis":description,"status":"draft"})),
+            "character" => ("character", serde_json::json!({"id":id,"projectId":project_id,"name":title,"description":description,"reference_image":""})),
+            "conversation" => ("conversation", serde_json::json!({"id":id,"projectId":project_id,"title":title})),
+            "video" => ("video", serde_json::json!({"id":id,"projectId":project_id,"title":title,"status":"draft","resolution":video_resolution,"quality":video_quality})),
+            _ => { notice.set("Tipo de registro inválido.".into()); return; }
+        };
+        spawn(async move {
+            match access.save(entity, &record).await {
+                Ok(()) => {
+                    match kind.as_str() {
+                        "scene" => scenes.write().push(UiScene { id, project_id, title, synopsis: description, status: "draft".into() }),
+                        "character" => characters.write().push(UiCharacter { id, project_id, name: title, description, reference_image: String::new() }),
+                        "conversation" => { conversations.write().push(UiConversation { id: id.clone(), project_id, title }); active_conversation.set(id); },
+                        "video" => videos.write().push(UiVideo { id, project_id, title, status: "draft".into(), resolution: video_resolution, quality: video_quality }),
+                        _ => {}
+                    }
+                    item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
+                },
+                Err(e) => notice.set(format!("Falha ao salvar registro: {e}")),
+            }
+        });
     };
-
     rsx! {
         style { "{STYLES}" }
         div { class: "app-shell",
