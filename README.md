@@ -60,3 +60,44 @@ Rust stable e Cargo. Para Web, target `wasm32-unknown-unknown`. Para Desktop, de
 ## Fonte de referência
 
 O projeto React original permanece intacto em https://github.com/elilopes/gerar-videos-multi-IA. Este repositório é o destino Rust.
+
+
+## Shared Desktop and Web workspace access
+
+The Dioxus UI uses one application service contract for both targets:
+
+- Desktop: \`SqliteWorkspaceStore\` writes to the local SQLite database.
+- Web: \`HttpWorkspaceStore\` sends same-origin requests to the Rust workspace API.
+- \`WorkspaceService\` applies the same entity allowlist and record validation before either adapter is called.
+
+### Run the Web API
+
+Set a private session signing value (at least 32 characters) and a workspace login password (at least 12 characters). Use HTTPS in production.
+
+Linux/macOS:
+
+\`\`\`bash
+export MULTIAI_API_SESSION="$(openssl rand -hex 32)"
+export MULTIAI_LOGIN_PASSWORD="replace-with-a-long-unique-password"
+export MULTIAI_API_ADDRESS="0.0.0.0:8787"
+export DATABASE_URL="sqlite://multiai-film-studio.db"
+cargo run --no-default-features --bin workspace_api
+\`\`\`
+
+PowerShell:
+
+\`\`\`powershell
+$env:MULTIAI_API_SESSION = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:MULTIAI_LOGIN_PASSWORD = "replace-with-a-long-unique-password"
+$env:MULTIAI_API_ADDRESS = "0.0.0.0:8787"
+$env:DATABASE_URL = "sqlite://multiai-film-studio.db"
+cargo run --no-default-features --bin workspace_api
+\`\`\`
+
+The Web client signs in at \`/api/session\`. The API sets an \`HttpOnly\`, \`SameSite=Strict\`, \`Secure\` session cookie. For local HTTP-only development, set \`MULTIAI_COOKIE_SECURE=false\`; never use that setting on a public deployment. Put the API behind a TLS reverse proxy and restrict access to the API port.
+
+The Web ComfyUI workflow endpoints (\`/api/comfy/submit\` and \`/api/comfy/status/:job_id\`) execute from the Rust backend, avoiding browser CORS restrictions and preventing ComfyUI credentials from being compiled into WebAssembly. The configured ComfyUI URL must be reachable from the API host.
+
+### Persistence scope
+
+Projects, scenes, characters, conversations, messages, videos, media records, production settings, ComfyUI settings and ComfyUI run history use the shared workspace repository. Media uploads currently have an 8 MB per-file limit and are stored as Base64 JSON records; a dedicated binary/object-storage adapter remains a follow-up before large media libraries are recommended.
