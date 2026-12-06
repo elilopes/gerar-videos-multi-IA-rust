@@ -766,6 +766,50 @@ pub fn App() -> Element {
                             }
                             if !comfy_result.read().is_empty() { p { class: "model-result", "{comfy_result}" } }
                         }
+                        section { class: "section-block",
+                            div { class: "section-heading", h2 { "Histórico de execuções ComfyUI" } }
+                            if comfy_runs.read().is_empty() { p { class: "chat-disclaimer", "Nenhuma execução registrada." } }
+                            for run in comfy_runs.read().iter() {
+                                article { class: "video-row",
+                                    div { class: "video-thumb", "▧" }
+                                    div {
+                                        strong { {run.get("workflowName").and_then(|v|v.as_str()).unwrap_or("Workflow ComfyUI")} }
+                                        small { "Projeto: {run.get("projectId").and_then(|v|v.as_str()).unwrap_or("—")} · Cena: {run.get("sceneId").and_then(|v|v.as_str()).unwrap_or("—")}" }
+                                        small { "Job: {run.get("promptId").and_then(|v|v.as_str()).unwrap_or("—")} · Estado: {run.get("status").and_then(|v|v.as_str()).unwrap_or("unknown")}" }
+                                        if let Some(output) = run.get("outputUrl").and_then(|v|v.as_str()) { a { href: "{output}", target: "_blank", "Abrir saída gerada" } }
+                                    }
+                                    button { class: "secondary-button", onclick: {
+                                        let snapshot = run.clone();
+                                        let url = comfy_url.read().clone();
+                                        move |_| {
+                                            let Some(access) = workspace.read().clone() else { comfy_result.set("Armazenamento indisponível.".into()); return; };
+                                            let job_id = snapshot.get("promptId").and_then(|v|v.as_str()).unwrap_or("").to_string();
+                                            let run_id = snapshot.get("id").and_then(|v|v.as_str()).unwrap_or("").to_string();
+                                            let url = url.clone();
+                                            let old = snapshot.clone();
+                                            spawn(async move {
+                                                match get_comfy_job_status(url, job_id).await {
+                                                    Ok(status) => {
+                                                        let mut updated = old.clone();
+                                                        updated["status"] = status.get("status").cloned().unwrap_or(serde_json::Value::String("running".into()));
+                                                        if let Some(output) = status.get("output_url") { updated["outputUrl"] = output.clone(); }
+                                                        updated["updatedAt"] = serde_json::Value::String(chrono::Utc::now().to_rfc3339());
+                                                        match access.save("comfy_run",&updated).await {
+                                                            Ok(()) => {
+                                                                if let Some(item) = comfy_runs.write().iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==Some(run_id.as_str())) { *item=updated.clone(); }
+                                                                comfy_result.set(format!("Job atualizado: {}", updated.get("status").and_then(|v|v.as_str()).unwrap_or("unknown")));
+                                                            }
+                                                            Err(e) => comfy_result.set(format!("Falha ao persistir status: {e}")),
+                                                        }
+                                                    }
+                                                    Err(e) => comfy_result.set(format!("Falha ao consultar job: {e}")),
+                                                }
+                                            });
+                                        }
+                                    }, "Atualizar status" }
+                                }
+                            }
+                        }
                     }
                     if *page.read()=="settings" {
                         PageHeading { title: "Configurações", subtitle: "Preferências e estado do runtime." }
@@ -948,6 +992,26 @@ fn SummaryCard(title: String, detail: String, onclick: EventHandler<MouseEvent>)
 #[component]
 fn SettingCard(title: String, description: String, detail: String) -> Element {
     rsx! { div { class: "settings-card", div { class: "settings-icon", "◈" }, h3 { "{title}" }, p { "{description}" }, span { class: "setting-value", "{detail}" } } }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn get_comfy_job_status(url: String, job_id: String) -> anyhow::Result<serde_json::Value> {
+    use crate::services::providers::{ComfyUiNodeMappings, ComfyUiProvider, VideoProvider};
+    let provider = ComfyUiProvider::new(url, serde_json::json!({}), ComfyUiNodeMappings::default());
+    let job = provider.status(&job_id).await?;
+    Ok(serde_json::json!({"job_id":job.provider_job_id,"status":job.status,"output_url":job.output_url}))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn get_comfy_job_status(url: String, job_id: String) -> anyhow::Result<serde_json::Value> {
+    let origin = web_sys::window().ok_or_else(||anyhow::anyhow!("Janela do navegador indisponível"))?.location().origin()
+        .map_err(|_|anyhow::anyhow!("Origem Web indisponível"))?;
+    let endpoint = format!("{origin}/api/comfy/status/{}?base_url={}",urlencoding::encode(&job_id),urlencoding::encode(&url));
+    let response = reqwest::Client::new().get(endpoint).send().await?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await?;
+    if !status.is_success() { anyhow::bail!("Backend Web retornou HTTP {status}"); }
+    Ok(body)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
