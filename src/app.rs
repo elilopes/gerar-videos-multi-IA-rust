@@ -25,6 +25,7 @@ pub fn App() -> Element {
     let mut characters = use_signal(Vec::<UiCharacter>::new);
     let mut conversations = use_signal(Vec::<UiConversation>::new);
     let mut videos = use_signal(Vec::<UiVideo>::new);
+    let mut messages = use_signal(Vec::<serde_json::Value>::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut query = use_signal(String::new);
@@ -67,21 +68,23 @@ pub fn App() -> Element {
                 let ch = service.list("character", None).await;
                 let co = service.list("conversation", None).await;
                 let vi = service.list("video", None).await;
-                match (p, sc, ch, co, vi) {
-                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi)) => {
+                let msg = service.list("message", None).await;
+                match (p, sc, ch, co, vi, msg) {
+                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi), Ok(msg)) => {
                         projects.set(p.into_iter().filter_map(|v| serde_json::from_value::<UiProject>(v).ok()).collect());
                         scenes.set(sc.into_iter().filter_map(|v| serde_json::from_value::<UiScene>(v).ok()).collect());
                         characters.set(ch.into_iter().filter_map(|v| serde_json::from_value::<UiCharacter>(v).ok()).collect());
                         conversations.set(co.into_iter().filter_map(|v| serde_json::from_value::<UiConversation>(v).ok()).collect());
                         videos.set(vi.into_iter().filter_map(|v| serde_json::from_value::<UiVideo>(v).ok()).collect());
+                        messages.set(msg);
                         workspace.set(Some(service));
                         #[cfg(not(target_arch = "wasm32"))]
                         persistence_status.set("SQLite local conectado".into());
                         #[cfg(target_arch = "wasm32")]
                         persistence_status.set("API Web conectada".into());
                     },
-                    (p, sc, ch, co, vi) => {
-                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
+                    (p, sc, ch, co, vi, msg) => {
+                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
                         persistence_status.set(format!("Falha ao carregar dados: {error}"));
                     }
                 }
@@ -141,6 +144,20 @@ pub fn App() -> Element {
                     item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
                 },
                 Err(e) => notice.set(format!("Falha ao salvar registro: {e}")),
+            }
+        });
+    };
+    let send_message = move |_| {
+        let content = draft_message.read().trim().to_string();
+        let conversation_id = active_conversation.read().clone();
+        let project_id = active_project.read().clone();
+        if content.is_empty() || conversation_id.is_empty() { return; }
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; mensagem não enviada.".into()); return; };
+        let record = serde_json::json!({"id":uuid::Uuid::new_v4().to_string(),"projectId":project_id,"conversationId":conversation_id,"role":"user","content":content});
+        spawn(async move {
+            match access.save("message", &record).await {
+                Ok(()) => { messages.write().push(record); draft_message.set(String::new()); },
+                Err(e) => notice.set(format!("Falha ao salvar mensagem: {e}")),
             }
         });
     };
@@ -279,8 +296,8 @@ pub fn App() -> Element {
                             PageHeading { title: "Conversas", subtitle: "Discussões e mensagens vinculadas ao projeto." }
                             if let Some(conversation) = selected_conversation {
                                 div { class: "chat-panel", div { class: "chat-head", h2 { "{conversation.title}" }, small { "Histórico de mensagens desta conversa" } },
-                                    div { class: "chat-messages", p { class: "chat-empty", "As mensagens serão persistidas quando o repositório SQLite estiver conectado à interface." } },
-                                    div { class: "chat-composer", textarea { rows: "2", placeholder: "Escreva uma mensagem...", value: "{draft_message}", oninput: move |e| draft_message.set(e.value()) }, button { class: "primary-button", onclick: move |_| {notice.set("A camada de mensagens ainda não está ligada ao armazenamento.".into());}, "Enviar" } }
+                                    div { class: "chat-messages", for message in messages.read().iter().filter(|m| m.get("conversationId").and_then(|v|v.as_str()) == Some(conversation.id.as_str())) { p { class: "chat-message", {message.get("content").and_then(|v|v.as_str()).unwrap_or("")} } } },
+                                    div { class: "chat-composer", textarea { rows: "2", placeholder: "Escreva uma mensagem...", value: "{draft_message}", oninput: move |e| draft_message.set(e.value()) }, button { class: "primary-button", onclick: send_message, "Enviar" } }
                                 }
                             } else {
                                 if project_conversations.is_empty() { EmptyState { title: "Nenhuma conversa criada", action: "Nova conversa", onclick: move |_| modal.set("conversation".into()) } }
