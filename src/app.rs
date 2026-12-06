@@ -566,10 +566,15 @@ pub fn App() -> Element {
                 Ok(()) => {
                     provider_secret_configured.set(false);
                     provider_api_key.set(String::new());
-                    notice.set("Chave removida do cofre seguro.".into());
-                    if let Some(record) = provider_configs.write().iter_mut().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider_id.as_str())) {
+                    let existing = provider_configs.read().iter().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider_id.as_str())).cloned();
+                    if let Some(mut record) = existing {
                         record["credentialConfigured"] = serde_json::Value::Bool(false);
+                        if let Err(e) = access.save("provider_config",&record).await {
+                            notice.set(format!("Chave removida, mas o estado não foi atualizado no workspace: {e}"));
+                        }
+                        if let Some(item) = provider_configs.write().iter_mut().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider_id.as_str())) { *item=record; }
                     }
+                    notice.set("Chave removida do cofre seguro.".into());
                 }
                 Err(e) => notice.set(format!("Falha ao remover chave: {e}")),
             }
