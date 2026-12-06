@@ -81,7 +81,7 @@ export MULTIAI_API_SESSION="$(openssl rand -hex 32)"
 export MULTIAI_LOGIN_PASSWORD="replace-with-a-long-unique-password"
 export MULTIAI_API_ADDRESS="0.0.0.0:8787"
 export DATABASE_URL="sqlite://multiai-film-studio.db"
-cargo run --no-default-features --bin workspace_api
+cargo run --no-default-features --features desktop --bin workspace_api
 \`\`\`
 
 PowerShell:
