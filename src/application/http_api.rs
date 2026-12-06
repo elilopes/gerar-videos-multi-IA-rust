@@ -149,6 +149,40 @@ async fn submit_comfy(
 }
 
 #[derive(Deserialize)]
+struct ComfyDiagnosticsQuery { base_url: String }
+
+async fn comfy_diagnostics(
+    State(state): State<ApiState>, headers: HeaderMap, Query(query): Query<ComfyDiagnosticsQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    let base = query.base_url.trim_end_matches('/');
+    if !(base.starts_with("http://") || base.starts_with("https://")) { return Err(StatusCode::BAD_REQUEST); }
+    let client = reqwest::Client::new();
+    let fetch = |path: &'static str| {
+        let client = client.clone();
+        let url = format!("{base}{path}");
+        async move {
+            let response = client.get(url).send().await?;
+            let status = response.status();
+            if !status.is_success() { anyhow::bail!("ComfyUI respondeu HTTP {status}"); }
+            Ok::<Value, anyhow::Error>(response.json().await?)
+        }
+    };
+    let (system, nodes, queue) = tokio::try_join!(fetch("/system_stats"), fetch("/object_info"), fetch("/queue"))
+        .map_err(|_|StatusCode::BAD_GATEWAY)?;
+    let device_name = system.pointer("/devices/0/name").and_then(Value::as_str)
+        .or_else(||system.pointer("/system/device_name").and_then(Value::as_str)).unwrap_or("Não informado");
+    let vram_total = system.pointer("/devices/0/vram_total").and_then(Value::as_u64).unwrap_or(0);
+    let node_count = nodes.as_object().map(|v|v.len()).unwrap_or(0);
+    let queue_running = queue.get("queue_running").and_then(Value::as_array).map(|v|v.len()).unwrap_or(0);
+    let queue_pending = queue.get("queue_pending").and_then(Value::as_array).map(|v|v.len()).unwrap_or(0);
+    Ok(Json(serde_json::json!({
+        "connected":true,"device_name":device_name,"vram_total":vram_total,
+        "node_count":node_count,"queue_running":queue_running,"queue_pending":queue_pending
+    })))
+}
+
+#[derive(Deserialize)]
 struct ComfyStatusQuery { base_url: String }
 
 async fn comfy_status(
@@ -194,6 +228,7 @@ pub async fn serve(database_url: &str, address: SocketAddr) -> anyhow::Result<()
         .route("/api/workspace/:entity", get(list_records).post(save_record))
         .route("/api/workspace/:entity/:id", get(get_record).delete(delete_record))
         .route("/api/comfy/submit", post(submit_comfy))
+        .route("/api/comfy/diagnostics", get(comfy_diagnostics))
         .route("/api/comfy/status/:job_id", get(comfy_status))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(address).await?;
