@@ -94,9 +94,20 @@ struct ComfySubmitInput {
     base_url: String,
     workflow: Value,
     prompt: String,
+    negative_prompt: Option<String>,
+    seed: Option<u64>,
+    width: Option<u32>,
+    height: Option<u32>,
+    frames: Option<u32>,
     image: Option<String>,
     prompt_node: String,
     prompt_input: String,
+    negative_node: String,
+    negative_input: String,
+    seed_node: String,
+    seed_input: String,
+    frames_node: String,
+    frames_input: String,
     image_node: String,
     image_input: String,
     width_node: String,
@@ -115,6 +126,9 @@ async fn submit_comfy(
     if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
     let provider = ComfyUiProvider::new(input.base_url, input.workflow, ComfyUiNodeMappings {
         prompt: node_mapping(input.prompt_node, input.prompt_input),
+        negative_prompt: node_mapping(input.negative_node, input.negative_input),
+        seed: node_mapping(input.seed_node, input.seed_input),
+        frames: node_mapping(input.frames_node, input.frames_input),
         image: node_mapping(input.image_node, input.image_input),
         width: node_mapping(input.width_node, input.width_input),
         height: node_mapping(input.height_node, input.height_input),
@@ -123,11 +137,12 @@ async fn submit_comfy(
     let request = ProviderRequest {
         prompt: input.prompt,
         model: None,
-        negative_prompt: None,
-        seed: None,
+        negative_prompt: input.negative_prompt,
+        seed: input.seed,
         reference_images: input.image.filter(|v|!v.is_empty()).into_iter().collect(),
-        width: Some(1024),
-        height: Some(1024),
+        width: input.width.or(Some(1024)),
+        height: input.height.or(Some(1024)),
+        frames: input.frames,
     };
     let job = provider.submit(request).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
     Ok(Json(serde_json::json!({"job_id":job.provider_job_id,"status":job.status})))
