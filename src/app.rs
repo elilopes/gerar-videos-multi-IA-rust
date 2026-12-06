@@ -58,7 +58,6 @@ pub fn App() -> Element {
     let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
     let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
 
-    let open_project = move |id: String| { active_project.set(id); section.set("overview".into()); page.set("projects".into()); active_conversation.set(String::new()); };
     let create_project = move |_| {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
@@ -140,7 +139,7 @@ pub fn App() -> Element {
                             if projects.read().is_empty() { EmptyState { title: "Comece seu primeiro projeto audiovisual", action: "Criar projeto", onclick: move |_| modal.set("project".into()) } }
                             else { div { class: "project-grid",
                                 for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
-                                    button { class: "project-card", onclick: { let id=project.id.clone(); move |_| open_project(id.clone()) },
+                                    button { class: "project-card", onclick: { let id=project.id.clone(); move |_| { active_project.set(id.clone()); section.set("overview".into()); page.set("projects".into()); active_conversation.set(String::new()); } },
                                         div { class: "project-art", "🎬", span { "{project.genre}" } }
                                         div { class: "project-card-body", strong { "{project.title}" }, small { "{scenes.read().iter().filter(|s|s.project_id==project.id).count()} cenas · {videos.read().iter().filter(|v|v.project_id==project.id).count()} vídeos" } }
                                     }
@@ -162,7 +161,7 @@ pub fn App() -> Element {
                         if projects.read().is_empty() { EmptyState { title: "Nenhum projeto cadastrado", action: "Criar projeto", onclick: move |_| modal.set("project".into()) } }
                         else { div { class: "project-grid",
                             for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
-                                button { class: "project-card", onclick: {let id=project.id.clone();move |_|open_project(id.clone())}, div { class: "project-art", "🎬" }, div { class: "project-card-body", strong { "{project.title}" }, small { "{project.genre}" } } }
+                                button { class: "project-card", onclick: {let id=project.id.clone();move |_| {active_project.set(id.clone());section.set("overview".into());page.set("projects".into());active_conversation.set(String::new());}}, div { class: "project-art", "🎬" }, div { class: "project-card-body", strong { "{project.title}" }, small { "{project.genre}" } } }
                             }
                         }}
                     }
@@ -264,12 +263,53 @@ pub fn App() -> Element {
                                 label { "Input de altura", input { value: "{comfy_height_input}", oninput: move |e| comfy_height_input.set(e.value()) } }
                             }
                             label { "Prompt de teste", textarea { rows: "3", value: "{prompt}", oninput: move |e| prompt.set(e.value()), placeholder: "Descreva a imagem..." } }
-                            label { "Imagem de referência (Data URL base64)", textarea { rows: "3", value: "{comfy_image_data}", oninput: move |e| comfy_image_data.set(e.value()), placeholder: "data:image/png;base64,..." } }
-                            p { class: "chat-disclaimer", "O adaptador envia esta imagem por multipart/form-data para /upload/image antes de executar o workflow. O limite atual é 8 MB. Para arquivos locais, converta para Data URL até a etapa do seletor nativo." }
-                            button { class: "primary-button", disabled: *comfy_busy.read(), onclick: move |_| {
-                                let workflow = serde_json::from_str::<serde_json::Value>(&comfy_workflow.read());
-                                match workflow { Ok(_) => comfy_result.set("Workflow JSON válido. Configure os nós e use o serviço ComfyUiProvider para enviar a execução; a chamada HTTP ainda não está exposta nesta tela.".into()), Err(e) => comfy_result.set(format!("JSON inválido: {e}")) }
-                            }, "Validar workflow JSON" }
+                            label { "Imagem de referência (upload multipart)", input { r#type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", onchange: move |evt| {
+                                let engine = evt.files();
+                                let names = engine.files();
+                                if let Some(file_name) = names.first().cloned() {
+                                    spawn(async move {
+                                        if let Some(bytes) = engine.read_file(&file_name).await {
+                                            let extension = file_name.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                                            let mime = match extension.as_str() {"jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png"};
+                                            let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+                                            comfy_image_data.set(format!("data:{mime};base64,{encoded}"));
+                                            comfy_result.set(format!("Imagem carregada: {file_name}. Será enviada ao ComfyUI por multipart/form-data."));
+                                        } else { comfy_result.set("Não foi possível ler o arquivo selecionado.".into()); }
+                                    });
+                                }
+                            } } }
+                            p { class: "chat-disclaimer", "O arquivo selecionado é codificado localmente e enviado pelo adaptador Rust como multipart/form-data para /upload/image antes da execução. Limite de 8 MB." }
+                            div { class: "planner-actions",
+                                button { class: "secondary-button", onclick: move |_| {
+                                    match serde_json::from_str::<serde_json::Value>(&comfy_workflow.read()) { Ok(_) => comfy_result.set("JSON do workflow válido.".into()), Err(e) => comfy_result.set(format!("JSON inválido: {e}")) }
+                                }, "Validar workflow JSON" }
+                                button { class: "primary-button", disabled: *comfy_busy.read() || prompt.read().trim().is_empty(), onclick: move |_| {
+                                    let url = comfy_url.read().clone();
+                                    let workflow = serde_json::from_str::<serde_json::Value>(&comfy_workflow.read());
+                                    let prompt_text = prompt.read().clone();
+                                    let image_data = comfy_image_data.read().clone();
+                                    let prompt_node = comfy_prompt_node.read().clone();
+                                    let prompt_input = comfy_prompt_input.read().clone();
+                                    let image_node = comfy_image_node.read().clone();
+                                    let image_input = comfy_image_input.read().clone();
+                                    let width_node = comfy_width_node.read().clone();
+                                    let width_input = comfy_width_input.read().clone();
+                                    let height_node = comfy_height_node.read().clone();
+                                    let height_input = comfy_height_input.read().clone();
+                                    match workflow {
+                                        Err(e) => comfy_result.set(format!("Workflow JSON inválido: {e}")),
+                                        Ok(workflow) => {
+                                            comfy_busy.set(true);
+                                            comfy_result.set("Enviando imagem de referência e workflow ao ComfyUI…".into());
+                                            spawn(async move {
+                                                let result = submit_comfy_job(url, workflow, prompt_text, image_data, prompt_node, prompt_input, image_node, image_input, width_node, width_input, height_node, height_input).await;
+                                                match result { Ok(job) => comfy_result.set(format!("Job enfileirado: {} · estado {}", job.0, job.1)), Err(error) => comfy_result.set(format!("Falha na geração: {error}")) }
+                                                comfy_busy.set(false);
+                                            });
+                                        }
+                                    }
+                                }, if *comfy_busy.read() { "Enviando…" } else { "Enviar para ComfyUI" } }
+                            }
                             if !comfy_result.read().is_empty() { p { class: "model-result", "{comfy_result}" } }
                         }
                     }
@@ -333,4 +373,37 @@ fn SummaryCard(title: String, detail: String, onclick: EventHandler<MouseEvent>)
 #[component]
 fn SettingCard(title: String, description: String, detail: String) -> Element {
     rsx! { div { class: "settings-card", div { class: "settings-icon", "◈" }, h3 { "{title}" }, p { "{description}" }, span { class: "setting-value", "{detail}" } } }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn submit_comfy_job(
+    url: String, workflow: serde_json::Value, prompt: String, image: String,
+    prompt_node: String, prompt_input: String, image_node: String, image_input: String,
+    width_node: String, width_input: String, height_node: String, height_input: String,
+) -> anyhow::Result<(String, String)> {
+    use crate::services::providers::{ComfyUiNodeMappings, ComfyUiProvider, NodeInput, ProviderRequest, VideoProvider};
+    let mapping = |node: String, input: String| if node.trim().is_empty() { None } else { Some(NodeInput { node_id: node, input }) };
+    let provider = ComfyUiProvider::new(url, workflow, ComfyUiNodeMappings {
+        prompt: mapping(prompt_node, prompt_input),
+        image: mapping(image_node, image_input),
+        width: mapping(width_node, width_input),
+        height: mapping(height_node, height_input),
+        ..Default::default()
+    });
+    let request = ProviderRequest {
+        prompt, model: None, negative_prompt: None, seed: None,
+        reference_images: if image.is_empty() { Vec::new() } else { vec![image] },
+        width: Some(1024), height: Some(1024),
+    };
+    let job = provider.submit(request).await?;
+    Ok((job.provider_job_id, job.status))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn submit_comfy_job(
+    _url: String, _workflow: serde_json::Value, _prompt: String, _image: String,
+    _prompt_node: String, _prompt_input: String, _image_node: String, _image_input: String,
+    _width_node: String, _width_input: String, _height_node: String, _height_input: String,
+) -> anyhow::Result<(String, String)> {
+    anyhow::bail!("O envio direto ao ComfyUI usa HTTP nativo e está disponível no aplicativo Desktop. Na versão Web, configure um backend seguro para intermediar as requisições.")
 }
