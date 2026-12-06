@@ -257,7 +257,7 @@ mod tests {
         });
         let result = provider.workflow_for(&ProviderRequest {
             prompt:"new prompt".into(), model:None, negative_prompt:None, seed:None, reference_images:vec![], width:1280, height:720
-        }).unwrap();
+        }, None).unwrap();
         assert_eq!(result.pointer("/1/inputs/text").and_then(Value::as_str), Some("new prompt"));
         assert_eq!(result.pointer("/1/inputs/width").and_then(Value::as_u64), Some(1280));
         assert_eq!(result.pointer("/1/inputs/keep").and_then(Value::as_bool), Some(true));
