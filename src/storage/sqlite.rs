@@ -1,26 +1,25 @@
 use anyhow::Result;
-use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    SqlitePool,
+};
+use std::str::FromStr;
 
+/// Opens the local database with foreign-key enforcement and initializes
+/// the versioned schema used by project-scoped records.
 pub async fn connect(database_url: &str) -> Result<SqlitePool> {
+    let options = SqliteConnectOptions::from_str(database_url)?
+        .create_if_missing(true)
+        .foreign_keys(true);
+
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
-        .connect(database_url)
+        .connect_with(options)
         .await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS projects (
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            genre TEXT NOT NULL DEFAULT '',
-            updated_at TEXT NOT NULL
-        )"
-    ).execute(&pool).await?;
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS project_continuity (
-            project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-            settings_json TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        )"
-    ).execute(&pool).await?;
+
+    sqlx::raw_sql(include_str!("../../migrations/0001_initial.sql"))
+        .execute(&pool)
+        .await?;
+
     Ok(pool)
 }
