@@ -27,6 +27,7 @@ pub fn App() -> Element {
     let mut videos = use_signal(Vec::<UiVideo>::new);
     let mut messages = use_signal(Vec::<serde_json::Value>::new);
     let mut media_assets = use_signal(Vec::<serde_json::Value>::new);
+    let mut production_settings = use_signal(Vec::<serde_json::Value>::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut query = use_signal(String::new);
@@ -71,8 +72,9 @@ pub fn App() -> Element {
                 let vi = service.list("video", None).await;
                 let msg = service.list("message", None).await;
                 let assets = service.list("media_asset", None).await;
-                match (p, sc, ch, co, vi, msg, assets) {
-                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi), Ok(msg), Ok(assets)) => {
+                let production = service.list("production_settings", None).await;
+                match (p, sc, ch, co, vi, msg, assets, production) {
+                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi), Ok(msg), Ok(assets), Ok(production)) => {
                         projects.set(p.into_iter().filter_map(|v| serde_json::from_value::<UiProject>(v).ok()).collect());
                         scenes.set(sc.into_iter().filter_map(|v| serde_json::from_value::<UiScene>(v).ok()).collect());
                         characters.set(ch.into_iter().filter_map(|v| serde_json::from_value::<UiCharacter>(v).ok()).collect());
@@ -80,6 +82,7 @@ pub fn App() -> Element {
                         videos.set(vi.into_iter().filter_map(|v| serde_json::from_value::<UiVideo>(v).ok()).collect());
                         messages.set(msg);
                         media_assets.set(assets);
+                        production_settings.set(production);
                         if let Ok(settings) = service.list("comfy_settings", None).await {
                             if let Some(config) = settings.first() {
                                 if let Some(value) = config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(value.to_string()); }
@@ -100,8 +103,8 @@ pub fn App() -> Element {
                         #[cfg(target_arch = "wasm32")]
                         persistence_status.set("API Web conectada".into());
                     },
-                    (p, sc, ch, co, vi, msg, assets) => {
-                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err(),assets.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
+                    (p, sc, ch, co, vi, msg, assets, production) => {
+                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err(),assets.err(),production.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
                         persistence_status.set(format!("Falha ao carregar dados: {error}"));
                     }
                 }
@@ -110,6 +113,13 @@ pub fn App() -> Element {
         }
     });
 
+    let current_project_settings = production_settings.read().iter()
+        .find(|v| v.get("projectId").and_then(|x|x.as_str()) == Some(active_project.read().as_str()))
+        .cloned();
+    let visual_memory_enabled = current_project_settings.as_ref()
+        .and_then(|v|v.get("visualMemoryEnabled")).and_then(|v|v.as_bool()).unwrap_or(true);
+    let continuity_enabled = current_project_settings.as_ref()
+        .and_then(|v|v.get("continuityEnabled")).and_then(|v|v.as_bool()).unwrap_or(true);
     let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
     let project_id = active_project.read().clone();
     let project_scenes: Vec<UiScene> = scenes.read().iter().filter(|s| s.project_id == project_id).cloned().collect();
@@ -232,6 +242,38 @@ pub fn App() -> Element {
             Err(e)=>comfy_result.set(format!("Falha ao salvar configurações: {e}")),
         }});
     };
+    let toggle_visual_memory = move |_| {
+        let project_id = active_project.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
+        let enabled = !visual_memory_enabled;
+        let record = serde_json::json!({"id":project_id,"projectId":project_id,"visualMemoryEnabled":enabled,"continuityEnabled":continuity_enabled});
+        spawn(async move {
+            match access.save("production_settings",&record).await {
+                Ok(()) => {
+                    let mut all = production_settings.write();
+                    if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record.clone()); }
+                    notice.set("Memória visual atualizada.".into());
+                }
+                Err(e) => notice.set(format!("Falha ao salvar memória visual: {e}")),
+            }
+        });
+    };
+    let toggle_continuity = move |_| {
+        let project_id = active_project.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
+        let enabled = !continuity_enabled;
+        let record = serde_json::json!({"id":project_id,"projectId":project_id,"visualMemoryEnabled":visual_memory_enabled,"continuityEnabled":enabled});
+        spawn(async move {
+            match access.save("production_settings",&record).await {
+                Ok(()) => {
+                    let mut all = production_settings.write();
+                    if let Some(existing) = all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record.clone()); }
+                    notice.set("Continuidade entre cenas atualizada.".into());
+                }
+                Err(e) => notice.set(format!("Falha ao salvar continuidade: {e}")),
+            }
+        });
+    };
     rsx! {
         style { "{STYLES}" }
         div { class: "app-shell",
@@ -344,10 +386,20 @@ pub fn App() -> Element {
                         if *section.read()=="production" {
                             PageHeading { title: "Produção multi-IA", subtitle: "Planejamento, bíblia visual, memória visual e continuidade entre cenas." }
                             div { class: "settings-grid",
-                                SettingCard { title: "Memória visual", description: "Preserva identidade, aparência, figurino e estilo a partir da bíblia visual.", detail: "Configuração por projeto · em migração" }
-                                SettingCard { title: "Continuidade entre cenas", description: "Usa o último frame da cena anterior como referência da próxima.", detail: "Configuração por projeto · em migração" }
+                                div { class: "settings-card",
+                                    h3 { "Memória visual" }
+                                    p { "Preserva identidade, aparência, figurino e estilo a partir da bíblia visual." }
+                                    label { input { r#type: "checkbox", checked: visual_memory_enabled, onclick: toggle_visual_memory } " Ativar memória visual" }
+                                    span { class: "setting-value", "Configuração persistida por projeto" }
+                                }
+                                div { class: "settings-card",
+                                    h3 { "Continuidade entre cenas" }
+                                    p { "Usa o último frame da cena anterior como referência da próxima." }
+                                    label { input { r#type: "checkbox", checked: continuity_enabled, onclick: toggle_continuity } " Ativar continuidade" }
+                                    span { class: "setting-value", "Configuração persistida por projeto" }
+                                }
                             }
-                            p { class: "chat-disclaimer", "A execução multi-provedor e o salvamento destas configurações serão ligados ao repositório de produção na etapa de persistência." }
+                            p { class: "chat-disclaimer", "As opções são armazenadas no SQLite Desktop ou na API do Web. A execução de geração ainda depende dos provedores configurados." }
                         }
                         if *section.read()=="storyboard" {
                             PageHeading { title: "Cenas e storyboard", subtitle: "Cenas deste projeto e seus estados de produção." }
