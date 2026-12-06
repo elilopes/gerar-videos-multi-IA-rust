@@ -90,6 +90,48 @@ async fn save_record(
 
 
 #[derive(Deserialize)]
+struct ProviderSecretInput { secret: String }
+
+fn provider_secret_entry(provider_id: &str) -> anyhow::Result<keyring::Entry> {
+    super::workspace::validate_provider_id(provider_id)?;
+    Ok(keyring::Entry::new("multi-ai-film-studio", &format!("provider:{provider_id}"))?)
+}
+
+async fn save_provider_secret(
+    State(state): State<ApiState>, headers: HeaderMap, Path(provider_id): Path<String>, Json(input): Json<ProviderSecretInput>,
+) -> Result<StatusCode, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    if input.secret.trim().is_empty() || input.secret.len() > 8192 { return Err(StatusCode::BAD_REQUEST); }
+    let entry = provider_secret_entry(&provider_id).map_err(|_|StatusCode::BAD_REQUEST)?;
+    entry.set_password(&input.secret).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn provider_secret_status(
+    State(state): State<ApiState>, headers: HeaderMap, Path(provider_id): Path<String>,
+) -> Result<Json<Value>, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    let entry = provider_secret_entry(&provider_id).map_err(|_|StatusCode::BAD_REQUEST)?;
+    let configured = match entry.get_password() {
+        Ok(_) => true,
+        Err(keyring::Error::NoEntry) => false,
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    Ok(Json(serde_json::json!({"configured":configured})))
+}
+
+async fn delete_provider_secret(
+    State(state): State<ApiState>, headers: HeaderMap, Path(provider_id): Path<String>,
+) -> Result<StatusCode, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    let entry = provider_secret_entry(&provider_id).map_err(|_|StatusCode::BAD_REQUEST)?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(StatusCode::NO_CONTENT),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+#[derive(Deserialize)]
 struct ComfySubmitInput {
     base_url: String,
     workflow: Value,
@@ -225,6 +267,7 @@ pub async fn serve(database_url: &str, address: SocketAddr) -> anyhow::Result<()
     };
     let app = Router::new()
         .route("/api/session", post(login).delete(logout))
+        .route("/api/provider-secrets/:provider_id", post(save_provider_secret).get(provider_secret_status).delete(delete_provider_secret))
         .route("/api/workspace/:entity", get(list_records).post(save_record))
         .route("/api/workspace/:entity/:id", get(get_record).delete(delete_record))
         .route("/api/comfy/submit", post(submit_comfy))
