@@ -1,17 +1,20 @@
 use dioxus::prelude::*;
+use crate::application::workspace::WorkspaceService;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 const STYLES: &str = include_str!("../assets/styles.css");
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct UiProject { id: String, title: String, genre: String, description: String }
-#[derive(Clone, PartialEq)]
-struct UiScene { id: String, project_id: String, title: String, synopsis: String, status: String }
-#[derive(Clone, PartialEq)]
-struct UiCharacter { id: String, project_id: String, name: String, description: String, reference_image: String }
-#[derive(Clone, PartialEq)]
-struct UiConversation { id: String, project_id: String, title: String }
-#[derive(Clone, PartialEq)]
-struct UiVideo { id: String, project_id: String, title: String, status: String, resolution: String, quality: String }
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct UiScene { id: String, #[serde(rename = "projectId")] project_id: String, title: String, synopsis: String, status: String }
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct UiCharacter { id: String, #[serde(rename = "projectId")] project_id: String, name: String, description: String, reference_image: String }
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct UiConversation { id: String, #[serde(rename = "projectId")] project_id: String, title: String }
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct UiVideo { id: String, #[serde(rename = "projectId")] project_id: String, title: String, status: String, resolution: String, quality: String }
 
 #[component]
 pub fn App() -> Element {
@@ -49,6 +52,43 @@ pub fn App() -> Element {
     let mut resolution = use_signal(|| "1080p".to_string());
     let mut quality = use_signal(|| "high".to_string());
     let mut search = use_signal(String::new);
+    let mut workspace = use_signal(|| None::<WorkspaceService>);
+    let mut persistence_status = use_signal(|| "Conectando ao armazenamento…".to_string());
+    let _workspace_init = use_future(move || async move {
+        #[cfg(not(target_arch = "wasm32"))]
+        let store_result = crate::application::adapters::SqliteWorkspaceStore::connect("sqlite://multiai-film-studio.db").await;
+        #[cfg(target_arch = "wasm32")]
+        let store_result: anyhow::Result<crate::application::adapters::HttpWorkspaceStore> = Ok(crate::application::adapters::HttpWorkspaceStore::new(""));
+        match store_result {
+            Ok(store) => {
+                let service = WorkspaceService::new(Arc::new(store));
+                let p = service.list("project", None).await;
+                let sc = service.list("scene", None).await;
+                let ch = service.list("character", None).await;
+                let co = service.list("conversation", None).await;
+                let vi = service.list("video", None).await;
+                match (p, sc, ch, co, vi) {
+                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi)) => {
+                        projects.set(p.into_iter().filter_map(|v| serde_json::from_value::<UiProject>(v).ok()).collect());
+                        scenes.set(sc.into_iter().filter_map(|v| serde_json::from_value::<UiScene>(v).ok()).collect());
+                        characters.set(ch.into_iter().filter_map(|v| serde_json::from_value::<UiCharacter>(v).ok()).collect());
+                        conversations.set(co.into_iter().filter_map(|v| serde_json::from_value::<UiConversation>(v).ok()).collect());
+                        videos.set(vi.into_iter().filter_map(|v| serde_json::from_value::<UiVideo>(v).ok()).collect());
+                        workspace.set(Some(service));
+                        #[cfg(not(target_arch = "wasm32"))]
+                        persistence_status.set("SQLite local conectado".into());
+                        #[cfg(target_arch = "wasm32")]
+                        persistence_status.set("API Web conectada".into());
+                    },
+                    (p, sc, ch, co, vi) => {
+                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
+                        persistence_status.set(format!("Falha ao carregar dados: {error}"));
+                    }
+                }
+            },
+            Err(error) => persistence_status.set(format!("Falha ao abrir armazenamento: {error}")),
+        }
+    });
 
     let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
     let project_id = active_project.read().clone();
@@ -64,7 +104,7 @@ pub fn App() -> Element {
         let id = uuid::Uuid::new_v4().to_string();
         projects.write().push(UiProject { id: id.clone(), title, genre: project_genre.read().clone(), description: String::new() });
         project_title.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into());
-        notice.set("Projeto criado nesta sessão. Persistência SQLite será conectada à camada de repositório na próxima etapa.".into());
+        notice.set("Projeto criado nesta sessão.".into());
     };
     let create_item = move |_| {
         let title = item_title.read().trim().to_string();
@@ -108,7 +148,7 @@ pub fn App() -> Element {
                     button { class: if *page.read()=="settings" {"nav-item active"} else {"nav-item"}, onclick: move |_| page.set("settings".into()), "⚙ Configurações" }
                 }
                 div { class: "sidebar-bottom",
-                    div { class: "storage-card", div { class: "storage-head", "▤ Armazenamento" }, small { "Dados locais do estúdio" } }
+                    div { class: "storage-card", div { class: "storage-head", "▤ Armazenamento" }, small { "{persistence_status}" } }
                     div { class: "profile", div { class: "profile-avatar", "EL" }, span { b { "Meu perfil" } small { "Workspace pessoal" } } }
                 }
             }
