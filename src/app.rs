@@ -121,6 +121,17 @@ pub fn App() -> Element {
     let mut comfy_workflow = use_signal(String::new);
     let mut comfy_prompt_node = use_signal(String::new);
     let mut comfy_prompt_input = use_signal(|| "text".to_string());
+    let mut comfy_negative_node = use_signal(String::new);
+    let mut comfy_negative_input = use_signal(|| "text".to_string());
+    let mut comfy_seed_node = use_signal(String::new);
+    let mut comfy_seed_input = use_signal(|| "seed".to_string());
+    let mut comfy_frames_node = use_signal(String::new);
+    let mut comfy_frames_input = use_signal(|| "length".to_string());
+    let mut comfy_negative_prompt = use_signal(String::new);
+    let mut comfy_seed = use_signal(|| "-1".to_string());
+    let mut comfy_width = use_signal(|| "1024".to_string());
+    let mut comfy_height = use_signal(|| "1024".to_string());
+    let mut comfy_frames = use_signal(|| "81".to_string());
     let mut comfy_image_node = use_signal(String::new);
     let mut comfy_image_input = use_signal(|| "image".to_string());
     let mut comfy_image_data = use_signal(String::new);
@@ -174,6 +185,12 @@ pub fn App() -> Element {
                                 if let Some(value) = config.get("workflow").and_then(|v|v.as_str()) { comfy_workflow.set(value.to_string()); }
                                 if let Some(value) = config.get("promptNode").and_then(|v|v.as_str()) { comfy_prompt_node.set(value.to_string()); }
                                 if let Some(value) = config.get("promptInput").and_then(|v|v.as_str()) { comfy_prompt_input.set(value.to_string()); }
+                                if let Some(value) = config.get("negativeNode").and_then(|v|v.as_str()) { comfy_negative_node.set(value.to_string()); }
+                                if let Some(value) = config.get("negativeInput").and_then(|v|v.as_str()) { comfy_negative_input.set(value.to_string()); }
+                                if let Some(value) = config.get("seedNode").and_then(|v|v.as_str()) { comfy_seed_node.set(value.to_string()); }
+                                if let Some(value) = config.get("seedInput").and_then(|v|v.as_str()) { comfy_seed_input.set(value.to_string()); }
+                                if let Some(value) = config.get("framesNode").and_then(|v|v.as_str()) { comfy_frames_node.set(value.to_string()); }
+                                if let Some(value) = config.get("framesInput").and_then(|v|v.as_str()) { comfy_frames_input.set(value.to_string()); }
                                 if let Some(value) = config.get("imageNode").and_then(|v|v.as_str()) { comfy_image_node.set(value.to_string()); }
                                 if let Some(value) = config.get("imageInput").and_then(|v|v.as_str()) { comfy_image_input.set(value.to_string()); }
                                 if let Some(value) = config.get("widthNode").and_then(|v|v.as_str()) { comfy_width_node.set(value.to_string()); }
@@ -271,6 +288,12 @@ pub fn App() -> Element {
                                     if let Some(v)=config.get("workflow").and_then(|v|v.as_str()) { comfy_workflow.set(v.into()); }
                                     if let Some(v)=config.get("promptNode").and_then(|v|v.as_str()) { comfy_prompt_node.set(v.into()); }
                                     if let Some(v)=config.get("promptInput").and_then(|v|v.as_str()) { comfy_prompt_input.set(v.into()); }
+                                    if let Some(v)=config.get("negativeNode").and_then(|v|v.as_str()) { comfy_negative_node.set(v.into()); }
+                                    if let Some(v)=config.get("negativeInput").and_then(|v|v.as_str()) { comfy_negative_input.set(v.into()); }
+                                    if let Some(v)=config.get("seedNode").and_then(|v|v.as_str()) { comfy_seed_node.set(v.into()); }
+                                    if let Some(v)=config.get("seedInput").and_then(|v|v.as_str()) { comfy_seed_input.set(v.into()); }
+                                    if let Some(v)=config.get("framesNode").and_then(|v|v.as_str()) { comfy_frames_node.set(v.into()); }
+                                    if let Some(v)=config.get("framesInput").and_then(|v|v.as_str()) { comfy_frames_input.set(v.into()); }
                                     if let Some(v)=config.get("imageNode").and_then(|v|v.as_str()) { comfy_image_node.set(v.into()); }
                                     if let Some(v)=config.get("imageInput").and_then(|v|v.as_str()) { comfy_image_input.set(v.into()); }
                                     if let Some(v)=config.get("widthNode").and_then(|v|v.as_str()) { comfy_width_node.set(v.into()); }
@@ -498,6 +521,9 @@ pub fn App() -> Element {
         let record = serde_json::json!({
             "id":"default","baseUrl":comfy_url.read().clone(),"workflow":comfy_workflow.read().clone(),
             "promptNode":comfy_prompt_node.read().clone(),"promptInput":comfy_prompt_input.read().clone(),
+            "negativeNode":comfy_negative_node.read().clone(),"negativeInput":comfy_negative_input.read().clone(),
+            "seedNode":comfy_seed_node.read().clone(),"seedInput":comfy_seed_input.read().clone(),
+            "framesNode":comfy_frames_node.read().clone(),"framesInput":comfy_frames_input.read().clone(),
             "imageNode":comfy_image_node.read().clone(),"imageInput":comfy_image_input.read().clone(),
             "widthNode":comfy_width_node.read().clone(),"widthInput":comfy_width_input.read().clone(),
             "heightNode":comfy_height_node.read().clone(),"heightInput":comfy_height_input.read().clone()
