@@ -133,6 +133,8 @@ pub fn App() -> Element {
     let mut search = use_signal(String::new);
     let mut workspace = use_signal(|| None::<WorkspaceService>);
     let mut persistence_status = use_signal(|| "Conectando ao armazenamento…".to_string());
+    let mut auth_required = use_signal(|| false);
+    let mut login_password = use_signal(String::new);
     let _workspace_init = use_future(move || async move {
         #[cfg(not(target_arch = "wasm32"))]
         let store_result = crate::application::adapters::SqliteWorkspaceStore::connect("sqlite://multiai-film-studio.db").await;
@@ -141,6 +143,7 @@ pub fn App() -> Element {
         match store_result {
             Ok(store) => {
                 let service = WorkspaceService::new(Arc::new(store));
+                workspace.set(Some(service.clone()));
                 let p = service.list("project", None).await;
                 let sc = service.list("scene", None).await;
                 let ch = service.list("character", None).await;
@@ -174,7 +177,7 @@ pub fn App() -> Element {
                                 if let Some(value) = config.get("heightInput").and_then(|v|v.as_str()) { comfy_height_input.set(value.to_string()); }
                             }
                         }
-                        workspace.set(Some(service));
+                        auth_required.set(false);
                         #[cfg(not(target_arch = "wasm32"))]
                         persistence_status.set("SQLite local conectado".into());
                         #[cfg(target_arch = "wasm32")]
@@ -182,7 +185,12 @@ pub fn App() -> Element {
                     },
                     (p, sc, ch, co, vi, msg, assets, production) => {
                         let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err(),assets.err(),production.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
-                        persistence_status.set(format!("Falha ao carregar dados: {error}"));
+                        if error.contains("401") {
+                            auth_required.set(true);
+                            persistence_status.set("A API Web exige autenticação.".into());
+                        } else {
+                            persistence_status.set(format!("Falha ao carregar dados: {error}"));
+                        }
                     }
                 }
             },
@@ -228,6 +236,56 @@ pub fn App() -> Element {
     let character_video_titles = selected_character.as_ref().map(|c| project_videos.iter().filter(|v|v.character_ids.contains(&c.id)).map(|v|v.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
     let character_scene_titles = selected_character.as_ref().map(|c| project_scenes.iter().filter(|scene|scene.character_ids.contains(&c.id)).map(|scene|scene.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
 
+    let login_web = move |_| {
+        let password = login_password.read().clone();
+        let Some(service) = workspace.read().clone() else { persistence_status.set("API Web indisponível.".into()); return; };
+        spawn(async move {
+            match service.authenticate(&password).await {
+                Ok(()) => {
+                    let p = service.list("project",None).await;
+                    let sc = service.list("scene",None).await;
+                    let ch = service.list("character",None).await;
+                    let co = service.list("conversation",None).await;
+                    let vi = service.list("video",None).await;
+                    let msg = service.list("message",None).await;
+                    let assets = service.list("media_asset",None).await;
+                    let production = service.list("production_settings",None).await;
+                    match (p,sc,ch,co,vi,msg,assets,production) {
+                        (Ok(p),Ok(sc),Ok(ch),Ok(co),Ok(vi),Ok(msg),Ok(assets),Ok(production)) => {
+                            projects.set(p.into_iter().filter_map(|v|serde_json::from_value::<UiProject>(v).ok()).collect());
+                            scenes.set(sc.into_iter().filter_map(|v|serde_json::from_value::<UiScene>(v).ok()).collect());
+                            characters.set(ch.into_iter().filter_map(|v|serde_json::from_value::<UiCharacter>(v).ok()).collect());
+                            conversations.set(co.into_iter().filter_map(|v|serde_json::from_value::<UiConversation>(v).ok()).collect());
+                            videos.set(vi.into_iter().filter_map(|v|serde_json::from_value::<UiVideo>(v).ok()).collect());
+                            messages.set(msg); media_assets.set(assets); production_settings.set(production);
+                            if let Ok(runs)=service.list("comfy_run",None).await { comfy_runs.set(runs); }
+                            if let Ok(settings)=service.list("comfy_settings",None).await {
+                                if let Some(config)=settings.first() {
+                                    if let Some(v)=config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(v.into()); }
+                                    if let Some(v)=config.get("workflow").and_then(|v|v.as_str()) { comfy_workflow.set(v.into()); }
+                                    if let Some(v)=config.get("promptNode").and_then(|v|v.as_str()) { comfy_prompt_node.set(v.into()); }
+                                    if let Some(v)=config.get("promptInput").and_then(|v|v.as_str()) { comfy_prompt_input.set(v.into()); }
+                                    if let Some(v)=config.get("imageNode").and_then(|v|v.as_str()) { comfy_image_node.set(v.into()); }
+                                    if let Some(v)=config.get("imageInput").and_then(|v|v.as_str()) { comfy_image_input.set(v.into()); }
+                                    if let Some(v)=config.get("widthNode").and_then(|v|v.as_str()) { comfy_width_node.set(v.into()); }
+                                    if let Some(v)=config.get("widthInput").and_then(|v|v.as_str()) { comfy_width_input.set(v.into()); }
+                                    if let Some(v)=config.get("heightNode").and_then(|v|v.as_str()) { comfy_height_node.set(v.into()); }
+                                    if let Some(v)=config.get("heightInput").and_then(|v|v.as_str()) { comfy_height_input.set(v.into()); }
+                                }
+                            }
+                            auth_required.set(false); login_password.set(String::new());
+                            persistence_status.set("API Web autenticada e dados carregados.".into());
+                        }
+                        (p,sc,ch,co,vi,msg,assets,production) => {
+                            let error=[p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err(),assets.err(),production.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
+                            persistence_status.set(format!("Login aceito, mas falhou ao carregar dados: {error}"));
+                        }
+                    }
+                }
+                Err(e) => persistence_status.set(format!("Falha no login Web: {e}")),
+            }
+        });
+    };
     let create_project = move |_| {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
@@ -455,6 +513,16 @@ pub fn App() -> Element {
                 div { class: "content",
                     if !notice.read().is_empty() {
                         div { class: "toast", "{notice}", button { onclick: move |_| notice.set(String::new()), "×" } }
+                    }
+                    if *auth_required.read() {
+                        section { class: "settings-card",
+                            h2 { "Entrar no workspace Web" }
+                            p { "A API remota exige a senha do workspace. A senha é enviada somente ao endpoint de sessão; o navegador recebe um cookie HttpOnly." }
+                            label { "Senha do workspace"
+                                input { r#type: "password", value: "{login_password}", oninput: move |e| login_password.set(e.value()) }
+                            }
+                            button { class: "primary-button", onclick: login_web, "Entrar e carregar projetos" }
+                        }
                     }
                     if *page.read()=="overview" {
                         div { class: "welcome-row",
