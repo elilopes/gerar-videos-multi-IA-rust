@@ -257,6 +257,12 @@ pub fn App() -> Element {
     let project_conversations: Vec<UiConversation> = conversations.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
     let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
     let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
+    let current_comfy_diag = comfy_diagnostics.read().clone();
+    let diag_device_name = current_comfy_diag.as_ref().and_then(|v|v.get("device_name")).and_then(|v|v.as_str()).unwrap_or("Não informado");
+    let diag_vram = current_comfy_diag.as_ref().and_then(|v|v.get("vram_total")).and_then(|v|v.as_u64()).unwrap_or(0);
+    let diag_nodes = current_comfy_diag.as_ref().and_then(|v|v.get("node_count")).and_then(|v|v.as_u64()).unwrap_or(0);
+    let diag_running = current_comfy_diag.as_ref().and_then(|v|v.get("queue_running")).and_then(|v|v.as_u64()).unwrap_or(0);
+    let diag_pending = current_comfy_diag.as_ref().and_then(|v|v.get("queue_pending")).and_then(|v|v.as_u64()).unwrap_or(0);
     let selected_character = project_characters.iter().find(|c| c.id == *view_character_id.read()).cloned();
     let character_video_titles = selected_character.as_ref().map(|c| project_videos.iter().filter(|v|v.character_ids.contains(&c.id)).map(|v|v.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
     let character_scene_titles = selected_character.as_ref().map(|c| project_scenes.iter().filter(|scene|scene.character_ids.contains(&c.id)).map(|scene|scene.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
@@ -988,12 +994,12 @@ pub fn App() -> Element {
                                     }
                                 }, if *comfy_busy.read() { "Enviando…" } else { "Enviar para ComfyUI" } }
                             }
-                            if let Some(diag) = comfy_diagnostics.read().as_ref() {
+                            if current_comfy_diag.is_some() {
                                 div { class: "comfy-diagnostics",
-                                    div { small { "GPU / dispositivo" }, strong { {diag.get("device_name").and_then(|v|v.as_str()).unwrap_or("Não informado")} } }
-                                    div { small { "VRAM total" }, strong { "{diag.get("vram_total").and_then(|v|v.as_u64()).unwrap_or(0)} bytes" } }
-                                    div { small { "Nós detectados" }, strong { {diag.get("node_count").and_then(|v|v.as_u64()).unwrap_or(0)} } }
-                                    div { small { "Fila" }, strong { "{diag.get("queue_running").and_then(|v|v.as_u64()).unwrap_or(0)} executando · {diag.get("queue_pending").and_then(|v|v.as_u64()).unwrap_or(0)} pendentes" } }
+                                    div { small { "GPU / dispositivo" }, strong { "{diag_device_name}" } }
+                                    div { small { "VRAM total" }, strong { "{diag_vram} bytes" } }
+                                    div { small { "Nós detectados" }, strong { "{diag_nodes}" } }
+                                    div { small { "Fila" }, strong { "{diag_running} executando · {diag_pending} pendentes" } }
                                 }
                             }
                             if !comfy_result.read().is_empty() { p { class: "model-result", "{comfy_result}" } }
