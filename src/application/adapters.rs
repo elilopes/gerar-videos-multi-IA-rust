@@ -22,6 +22,25 @@ impl SqliteWorkspaceStore {
 #[async_trait(?Send)]
 impl WorkspaceStore for SqliteWorkspaceStore {
     async fn authenticate(&self, _password: &str) -> Result<()> { Ok(()) }
+    async fn set_secret(&self, provider_id: &str, secret: &str) -> Result<()> {
+        let entry = keyring::Entry::new("multi-ai-film-studio", &format!("provider:{provider_id}"))?;
+        entry.set_password(secret).context("Falha ao gravar chave no cofre do sistema operacional")
+    }
+    async fn has_secret(&self, provider_id: &str) -> Result<bool> {
+        let entry = keyring::Entry::new("multi-ai-film-studio", &format!("provider:{provider_id}"))?;
+        match entry.get_password() {
+            Ok(_) => Ok(true),
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+    async fn delete_secret(&self, provider_id: &str) -> Result<()> {
+        let entry = keyring::Entry::new("multi-ai-film-studio", &format!("provider:{provider_id}"))?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
     async fn save(&self, entity: &str, value: &Value) -> Result<()> { self.repository.save(entity, value).await }
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>> { self.repository.list(entity, project_id).await }
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>> { self.repository.get(entity, id).await }
@@ -56,6 +75,27 @@ impl HttpWorkspaceStore {
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl WorkspaceStore for HttpWorkspaceStore {
+    async fn set_secret(&self, provider_id: &str, secret: &str) -> Result<()> {
+        let url = format!("{}/api/provider-secrets/{}", self.origin()?, urlencoding::encode(provider_id));
+        self.client.post(url).json(&serde_json::json!({"secret":secret})).send().await?
+            .error_for_status().context("API não conseguiu armazenar a chave no cofre do servidor")?;
+        Ok(())
+    }
+
+    async fn has_secret(&self, provider_id: &str) -> Result<bool> {
+        let url = format!("{}/api/provider-secrets/{}", self.origin()?, urlencoding::encode(provider_id));
+        let response = self.client.get(url).send().await?.error_for_status()?;
+        let body: Value = response.json().await?;
+        Ok(body.get("configured").and_then(|v|v.as_bool()).unwrap_or(false))
+    }
+
+    async fn delete_secret(&self, provider_id: &str) -> Result<()> {
+        let url = format!("{}/api/provider-secrets/{}", self.origin()?, urlencoding::encode(provider_id));
+        self.client.delete(url).send().await?.error_for_status()
+            .context("API não conseguiu remover a chave do cofre do servidor")?;
+        Ok(())
+    }
+
     async fn authenticate(&self, password: &str) -> Result<()> {
         self.client.post(format!("{}/api/session", self.origin()?)).json(&serde_json::json!({"password":password}))
             .send().await?.error_for_status().context("Falha na autenticação da API Web")?;
