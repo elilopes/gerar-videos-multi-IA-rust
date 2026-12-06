@@ -100,10 +100,10 @@ pub fn App() -> Element {
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut view_character_id = use_signal(String::new);
-    let mut query = use_signal(String::new);
     let mut notice = use_signal(String::new);
     let mut modal = use_signal(String::new);
     let mut project_title = use_signal(String::new);
+    let mut project_description = use_signal(String::new);
     let mut project_genre = use_signal(|| "Drama".to_string());
     let mut item_title = use_signal(String::new);
     let mut item_description = use_signal(String::new);
@@ -328,11 +328,11 @@ pub fn App() -> Element {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; projeto não criado.".into()); return; };
-        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new(), reference_image: String::new(), updated_at: chrono::Utc::now().to_rfc3339() };
+        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: project_description.read().clone(), reference_image: String::new(), updated_at: chrono::Utc::now().to_rfc3339() };
         let record = match serde_json::to_value(&project) { Ok(v) => v, Err(e) => { notice.set(e.to_string()); return; } };
         spawn(async move {
             match access.save("project", &record).await {
-                Ok(()) => { let id = project.id.clone(); projects.write().push(project); project_title.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into()); notice.set("Projeto salvo no armazenamento compartilhado.".into()); },
+                Ok(()) => { let id = project.id.clone(); projects.write().push(project); project_title.set(String::new()); project_description.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into()); notice.set("Projeto salvo no armazenamento compartilhado.".into()); },
                 Err(e) => notice.set(format!("Falha ao salvar projeto: {e}")),
             }
         });
@@ -636,7 +636,7 @@ pub fn App() -> Element {
                             else { div { class: "project-grid",
                                 for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
                                     button { class: "project-card", onclick: { let id=project.id.clone(); move |_| { active_project.set(id.clone()); section.set("overview".into()); page.set("projects".into()); active_conversation.set(String::new()); } },
-                                        div { class: "project-art", "🎬", span { "{project.genre}" } }
+                                        div { class: "project-art", if !project.reference_image.is_empty() { img { src: "{project.reference_image}", alt: "{project.title}" } } else { "🎬" }, span { "{project.genre}" } }
                                         div { class: "project-card-body", strong { "{project.title}" }, small { "{scenes.read().iter().filter(|s|s.project_id==project.id).count()} cenas · {videos.read().iter().filter(|v|v.project_id==project.id).count()} vídeos" } }
                                     }
                                 }
@@ -657,7 +657,7 @@ pub fn App() -> Element {
                         if projects.read().is_empty() { EmptyState { title: "Nenhum projeto cadastrado", action: "Criar projeto", onclick: move |_| modal.set("project".into()) } }
                         else { div { class: "project-grid",
                             for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
-                                button { class: "project-card", onclick: {let id=project.id.clone();move |_| {active_project.set(id.clone());section.set("overview".into());page.set("projects".into());active_conversation.set(String::new());}}, div { class: "project-art", "🎬" }, div { class: "project-card-body", strong { "{project.title}" }, small { "{project.genre}" } } }
+                                button { class: "project-card", onclick: {let id=project.id.clone();move |_| {active_project.set(id.clone());section.set("overview".into());page.set("projects".into());active_conversation.set(String::new());}}, div { class: "project-art", if !project.reference_image.is_empty() { img { src: "{project.reference_image}", alt: "{project.title}" } } else { "🎬" } }, div { class: "project-card-body", strong { "{project.title}" }, small { "{project.genre}" } } }
                             }
                         }}
                     }
@@ -1124,6 +1124,7 @@ pub fn App() -> Element {
                     if *modal.read()=="project" {
                         label { "Nome do projeto", input { value: "{project_title}", oninput: move |e| project_title.set(e.value()), placeholder: "Ex.: A Última Guerra" } }
                         label { "Gênero", select { value: "{project_genre}", onchange: move |e| project_genre.set(e.value()), for genre in ["Drama","Ficção científica","Fantasia","Terror","Ação","Documentário","Comédia","Suspense"] { option { value: "{genre}", "{genre}" } } } }
+                        label { "Descrição / sinopse", textarea { rows: "4", value: "{project_description}", oninput: move |e| project_description.set(e.value()), placeholder: "Apresente o contexto e o objetivo do projeto." } }
                         div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: create_project, "Criar projeto" } }
                     } else {
                         label { "Nome", input { value: "{item_title}", oninput: move |e| item_title.set(e.value()), placeholder: "Título" } }
