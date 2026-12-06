@@ -677,6 +677,14 @@ pub fn App() -> Element {
                     if *page.read()=="comfyui" {
                         PageHeading { title: "ComfyUI", subtitle: "Configure o servidor, o workflow API e o mapeamento dos nós." }
                         section { class: "planner-panel",
+                            label { "Projeto associado", select { value: "{comfy_project_id}", onchange: move |e| { comfy_project_id.set(e.value()); comfy_scene_id.set(String::new()); },
+                                option { value: "", "Selecione um projeto" }
+                                for project in projects.read().iter() { option { value: "{project.id}", "{project.title}" } }
+                            } }
+                            label { "Cena a gerar", select { value: "{comfy_scene_id}", onchange: move |e| comfy_scene_id.set(e.value()),
+                                option { value: "", "Selecione uma cena" }
+                                for scene in comfy_project_scenes.iter() { option { value: "{scene.id}", "{scene.title}" } }
+                            } }
                             label { "Endereço base do ComfyUI", input { value: "{comfy_url}", oninput: move |e| comfy_url.set(e.value()), placeholder: "http://127.0.0.1:8188" } }
                             label { "Workflow no formato API (JSON)", textarea { rows: "10", value: "{comfy_workflow}", oninput: move |e| comfy_workflow.set(e.value()), placeholder: "Cole o JSON exportado em Save (API Format) no ComfyUI" } }
                             div { class: "planner-fields",
@@ -713,6 +721,10 @@ pub fn App() -> Element {
                                 }, "Validar workflow JSON" }
                                 button { class: "primary-button", disabled: *comfy_busy.read() || prompt.read().trim().is_empty(), onclick: move |_| {
                                     let url = comfy_url.read().clone();
+                                    let project_id = comfy_project_id.read().clone();
+                                    let scene_id = comfy_scene_id.read().clone();
+                                    let Some(access) = workspace.read().clone() else { comfy_result.set("Armazenamento indisponível.".into()); return; };
+                                    if project_id.is_empty() || scene_id.is_empty() { comfy_result.set("Selecione um projeto e uma cena antes de gerar.".into()); return; }
                                     let workflow = serde_json::from_str::<serde_json::Value>(&comfy_workflow.read());
                                     let prompt_text = prompt.read().clone();
                                     let image_data = comfy_image_data.read().clone();
@@ -731,7 +743,21 @@ pub fn App() -> Element {
                                             comfy_result.set("Enviando imagem de referência e workflow ao ComfyUI…".into());
                                             spawn(async move {
                                                 let result = submit_comfy_job(url, workflow, prompt_text, image_data, prompt_node, prompt_input, image_node, image_input, width_node, width_input, height_node, height_input).await;
-                                                match result { Ok(job) => comfy_result.set(format!("Job enfileirado: {} · estado {}", job.0, job.1)), Err(error) => comfy_result.set(format!("Falha na geração: {error}")) }
+                                                match result {
+                                                    Ok(job) => {
+                                                        let now = chrono::Utc::now().to_rfc3339();
+                                                        let record = serde_json::json!({
+                                                            "id":uuid::Uuid::new_v4().to_string(),"projectId":project_id,"sceneId":scene_id,
+                                                            "promptId":job.0,"workflowName":"Workflow ComfyUI","status":job.1,
+                                                            "createdAt":now,"updatedAt":now,"outputs":[]
+                                                        });
+                                                        match access.save("comfy_run",&record).await {
+                                                            Ok(()) => { comfy_runs.write().push(record); comfy_result.set(format!("Job enfileirado: {} · estado {}", job.0, job.1)); },
+                                                            Err(e) => comfy_result.set(format!("Job enviado, mas falhou ao registrar o histórico: {e}")),
+                                                        }
+                                                    },
+                                                    Err(error) => comfy_result.set(format!("Falha na geração: {error}"))
+                                                }
                                                 comfy_busy.set(false);
                                             });
                                         }
