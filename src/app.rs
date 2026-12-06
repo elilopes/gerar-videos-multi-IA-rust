@@ -976,14 +976,29 @@ pub fn App() -> Element {
                                                 match result {
                                                     Ok(job) => {
                                                         let now = chrono::Utc::now().to_rfc3339();
+                                                        let video_id = uuid::Uuid::new_v4().to_string();
+                                                        let scene_title = project_scenes.iter().find(|s|s.id==scene_id).map(|s|s.title.clone()).unwrap_or_else(||"Vídeo ComfyUI".into());
+                                                        let video_record = serde_json::json!({
+                                                            "id":video_id,"projectId":project_id,"sceneId":scene_id,"title":scene_title,
+                                                            "provider":"ComfyUI","status":"queued","resolution":format!("{width_value}x{height_value}"),
+                                                            "quality":quality.read().clone(),"durationSeconds":0,"variantsCount":1,"audioMode":"with-audio",
+                                                            "characterIds":project_scenes.iter().find(|s|s.id==scene_id).map(|s|s.character_ids.clone()).unwrap_or_default(),
+                                                            "url":"","createdAt":now
+                                                        });
                                                         let record = serde_json::json!({
-                                                            "id":uuid::Uuid::new_v4().to_string(),"projectId":project_id,"sceneId":scene_id,
+                                                            "id":uuid::Uuid::new_v4().to_string(),"videoId":video_id,"projectId":project_id,"sceneId":scene_id,
                                                             "promptId":job.0,"workflowName":"Workflow ComfyUI","status":job.1,
                                                             "createdAt":now,"updatedAt":now,"outputs":[]
                                                         });
-                                                        match access.save("comfy_run",&record).await {
-                                                            Ok(()) => { comfy_runs.write().push(record); comfy_result.set(format!("Job enfileirado: {} · estado {}", job.0, job.1)); },
-                                                            Err(e) => comfy_result.set(format!("Job enviado, mas falhou ao registrar o histórico: {e}")),
+                                                        match access.save("video",&video_record).await {
+                                                            Ok(()) => {
+                                                                if let Ok(video) = serde_json::from_value::<UiVideo>(video_record.clone()) { videos.write().push(video); }
+                                                                match access.save("comfy_run",&record).await {
+                                                                    Ok(()) => { comfy_runs.write().push(record); comfy_result.set(format!("Job enfileirado: {} · estado {}", job.0, job.1)); },
+                                                                    Err(e) => comfy_result.set(format!("Vídeo salvo, mas falhou ao registrar o job: {e}")),
+                                                                }
+                                                            },
+                                                            Err(e) => comfy_result.set(format!("Job enviado, mas falhou ao criar histórico do vídeo: {e}")),
                                                         }
                                                     },
                                                     Err(error) => comfy_result.set(format!("Falha na geração: {error}"))
