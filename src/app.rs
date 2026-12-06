@@ -1059,7 +1059,8 @@ pub fn App() -> Element {
                                                                         if let Err(e) = access.save("video",&video).await {
                                                                             notice.set(format!("Job atualizado, mas falhou ao sincronizar histórico do vídeo: {e}"));
                                                                         } else if let Ok(parsed) = serde_json::from_value::<UiVideo>(video) {
-                                                                            if let Some(item) = videos.write().iter_mut().find(|v|v.id==video_id) { *item=parsed.clone(); } else { videos.write().push(parsed); }
+                                                                            let mut all_videos = videos.write();
+                                                                            if let Some(item) = all_videos.iter_mut().find(|v|v.id==video_id) { *item=parsed.clone(); } else { all_videos.push(parsed); }
                                                                         }
                                                                     }
                                                                 }
