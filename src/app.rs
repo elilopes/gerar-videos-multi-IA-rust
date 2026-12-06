@@ -900,9 +900,20 @@ pub fn App() -> Element {
                                     if project_id.is_empty() || scene_id.is_empty() { comfy_result.set("Selecione um projeto e uma cena antes de gerar.".into()); return; }
                                     let workflow = serde_json::from_str::<serde_json::Value>(&comfy_workflow.read());
                                     let prompt_text = prompt.read().clone();
+                                    let negative_text = comfy_negative_prompt.read().clone();
+                                    let seed_value = comfy_seed.read().parse::<i64>().ok().filter(|v|*v>=0).map(|v|v as u64);
+                                    let width_value = comfy_width.read().parse::<u32>().unwrap_or(1024);
+                                    let height_value = comfy_height.read().parse::<u32>().unwrap_or(1024);
+                                    let frames_value = if comfy_frames_node.read().trim().is_empty() { None } else { comfy_frames.read().parse::<u32>().ok() };
                                     let image_data = comfy_image_data.read().clone();
                                     let prompt_node = comfy_prompt_node.read().clone();
                                     let prompt_input = comfy_prompt_input.read().clone();
+                                    let negative_node = comfy_negative_node.read().clone();
+                                    let negative_input = comfy_negative_input.read().clone();
+                                    let seed_node = comfy_seed_node.read().clone();
+                                    let seed_input = comfy_seed_input.read().clone();
+                                    let frames_node = comfy_frames_node.read().clone();
+                                    let frames_input = comfy_frames_input.read().clone();
                                     let image_node = comfy_image_node.read().clone();
                                     let image_input = comfy_image_input.read().clone();
                                     let width_node = comfy_width_node.read().clone();
@@ -915,7 +926,7 @@ pub fn App() -> Element {
                                             comfy_busy.set(true);
                                             comfy_result.set("Enviando imagem de referência e workflow ao ComfyUI…".into());
                                             spawn(async move {
-                                                let result = submit_comfy_job(url, workflow, prompt_text, image_data, prompt_node, prompt_input, image_node, image_input, width_node, width_input, height_node, height_input).await;
+                                                let result = submit_comfy_job(url, workflow, prompt_text, negative_text, seed_value, width_value, height_value, frames_value, image_data, prompt_node, prompt_input, negative_node, negative_input, seed_node, seed_input, frames_node, frames_input, image_node, image_input, width_node, width_input, height_node, height_input).await;
                                                 match result {
                                                     Ok(job) => {
                                                         let now = chrono::Utc::now().to_rfc3339();
@@ -1200,23 +1211,31 @@ async fn get_comfy_job_status(url: String, job_id: String) -> anyhow::Result<ser
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn submit_comfy_job(
-    url: String, workflow: serde_json::Value, prompt: String, image: String,
-    prompt_node: String, prompt_input: String, image_node: String, image_input: String,
-    width_node: String, width_input: String, height_node: String, height_input: String,
+    url: String, workflow: serde_json::Value, prompt: String, negative_prompt: String,
+    seed: Option<u64>, width: u32, height: u32, frames: Option<u32>, image: String,
+    prompt_node: String, prompt_input: String, negative_node: String, negative_input: String,
+    seed_node: String, seed_input: String, frames_node: String, frames_input: String,
+    image_node: String, image_input: String, width_node: String, width_input: String,
+    height_node: String, height_input: String,
 ) -> anyhow::Result<(String, String)> {
     use crate::services::providers::{ComfyUiNodeMappings, ComfyUiProvider, NodeInput, ProviderRequest, VideoProvider};
     let mapping = |node: String, input: String| if node.trim().is_empty() { None } else { Some(NodeInput { node_id: node, input }) };
     let provider = ComfyUiProvider::new(url, workflow, ComfyUiNodeMappings {
         prompt: mapping(prompt_node, prompt_input),
+        negative_prompt: mapping(negative_node, negative_input),
+        seed: mapping(seed_node, seed_input),
+        frames: mapping(frames_node, frames_input),
         image: mapping(image_node, image_input),
         width: mapping(width_node, width_input),
         height: mapping(height_node, height_input),
         ..Default::default()
     });
     let request = ProviderRequest {
-        prompt, model: None, negative_prompt: None, seed: None,
+        prompt, model: None,
+        negative_prompt: if negative_prompt.trim().is_empty() { None } else { Some(negative_prompt) },
+        seed,
         reference_images: if image.is_empty() { Vec::new() } else { vec![image] },
-        width: Some(1024), height: Some(1024),
+        width: Some(width), height: Some(height), frames,
     };
     let job = provider.submit(request).await?;
     Ok((job.provider_job_id, job.status))
@@ -1224,9 +1243,12 @@ async fn submit_comfy_job(
 
 #[cfg(target_arch = "wasm32")]
 async fn submit_comfy_job(
-    url: String, workflow: serde_json::Value, prompt: String, image: String,
-    prompt_node: String, prompt_input: String, image_node: String, image_input: String,
-    width_node: String, width_input: String, height_node: String, height_input: String,
+    url: String, workflow: serde_json::Value, prompt: String, negative_prompt: String,
+    seed: Option<u64>, width: u32, height: u32, frames: Option<u32>, image: String,
+    prompt_node: String, prompt_input: String, negative_node: String, negative_input: String,
+    seed_node: String, seed_input: String, frames_node: String, frames_input: String,
+    image_node: String, image_input: String, width_node: String, width_input: String,
+    height_node: String, height_input: String,
 ) -> anyhow::Result<(String, String)> {
     let origin = web_sys::window()
         .ok_or_else(|| anyhow::anyhow!("Janela do navegador indisponível"))?
@@ -1234,18 +1256,16 @@ async fn submit_comfy_job(
         .map_err(|_| anyhow::anyhow!("Não foi possível identificar a origem da aplicação Web"))?;
     let endpoint = format!("{origin}/api/comfy/submit");
     let body = serde_json::json!({
-        "base_url":url,
-        "workflow":workflow,
-        "prompt":prompt,
+        "base_url":url,"workflow":workflow,"prompt":prompt,"negative_prompt":if negative_prompt.trim().is_empty(){None}else{Some(negative_prompt)},
+        "seed":seed,"width":width,"height":height,"frames":frames,
         "image":if image.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(image) },
-        "prompt_node":prompt_node,
-        "prompt_input":prompt_input,
-        "image_node":image_node,
-        "image_input":image_input,
-        "width_node":width_node,
-        "width_input":width_input,
-        "height_node":height_node,
-        "height_input":height_input
+        "prompt_node":prompt_node,"prompt_input":prompt_input,
+        "negative_node":negative_node,"negative_input":negative_input,
+        "seed_node":seed_node,"seed_input":seed_input,
+        "frames_node":frames_node,"frames_input":frames_input,
+        "image_node":image_node,"image_input":image_input,
+        "width_node":width_node,"width_input":width_input,
+        "height_node":height_node,"height_input":height_input
     });
     let response = reqwest::Client::new().post(endpoint).json(&body).send().await
         .map_err(|e| anyhow::anyhow!("Falha ao chamar o backend Web: {e}"))?;
