@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 /// Persistence boundary shared by native and browser builds.
 /// Implementations must preserve the same entity validation and JSON contract.
-#[async_trait]
-pub trait WorkspaceStore: Send + Sync {
+#[async_trait(?Send)]
+pub trait WorkspaceStore {
     async fn save(&self, entity: &str, value: &Value) -> Result<()>;
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>>;
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>>;
