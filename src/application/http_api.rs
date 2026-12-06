@@ -10,6 +10,7 @@ use axum::{
     Json, Router,
 };
 use serde::Deserialize;
+use crate::services::providers::{ComfyUiNodeMappings, ComfyUiProvider, NodeInput, ProviderRequest, VideoProvider};
 use serde_json::Value;
 use std::{net::SocketAddr, sync::Arc};
 
@@ -63,6 +64,63 @@ async fn save_record(
     Ok(StatusCode::NO_CONTENT)
 }
 
+
+#[derive(Deserialize)]
+struct ComfySubmitInput {
+    base_url: String,
+    workflow: Value,
+    prompt: String,
+    image: Option<String>,
+    prompt_node: String,
+    prompt_input: String,
+    image_node: String,
+    image_input: String,
+    width_node: String,
+    width_input: String,
+    height_node: String,
+    height_input: String,
+}
+
+fn node_mapping(node: String, input: String) -> Option<NodeInput> {
+    if node.trim().is_empty() { None } else { Some(NodeInput { node_id: node, input }) }
+}
+
+async fn submit_comfy(
+    State(state): State<ApiState>, headers: HeaderMap, Json(input): Json<ComfySubmitInput>,
+) -> Result<Json<Value>, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    let provider = ComfyUiProvider::new(input.base_url, input.workflow, ComfyUiNodeMappings {
+        prompt: node_mapping(input.prompt_node, input.prompt_input),
+        image: node_mapping(input.image_node, input.image_input),
+        width: node_mapping(input.width_node, input.width_input),
+        height: node_mapping(input.height_node, input.height_input),
+        ..Default::default()
+    });
+    let request = ProviderRequest {
+        prompt: input.prompt,
+        model: None,
+        negative_prompt: None,
+        seed: None,
+        reference_images: input.image.filter(|v|!v.is_empty()).into_iter().collect(),
+        width: Some(1024),
+        height: Some(1024),
+    };
+    let job = provider.submit(request).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    Ok(Json(serde_json::json!({"job_id":job.provider_job_id,"status":job.status})))
+}
+
+#[derive(Deserialize)]
+struct ComfyStatusQuery { base_url: String }
+
+async fn comfy_status(
+    State(state): State<ApiState>, headers: HeaderMap, Path(job_id): Path<String>, Query(query): Query<ComfyStatusQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    if !authorized(&headers, &state.session) { return Err(StatusCode::UNAUTHORIZED); }
+    let provider = ComfyUiProvider::new(query.base_url, serde_json::json!({}), ComfyUiNodeMappings::default());
+    let job = provider.status(&job_id).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    Ok(Json(serde_json::json!({"job_id":job.provider_job_id,"status":job.status,"output_url":job.output_url})))
+}
+
 async fn delete_record(
     State(state): State<ApiState>, headers: HeaderMap, Path((entity, id)): Path<(String, String)>,
 ) -> Result<StatusCode, StatusCode> {
@@ -84,6 +142,8 @@ pub async fn serve(database_url: &str, address: SocketAddr) -> anyhow::Result<()
     let app = Router::new()
         .route("/api/workspace/:entity", get(list_records).post(save_record))
         .route("/api/workspace/:entity/:id", get(get_record).delete(delete_record))
+        .route("/api/comfy/submit", post(submit_comfy))
+        .route("/api/comfy/status/:job_id", get(comfy_status))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, app).await?;
