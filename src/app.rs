@@ -13,6 +13,8 @@ struct UiProject {
     description: String,
     #[serde(default, rename = "referenceImage")]
     reference_image: String,
+    #[serde(default, rename = "updatedAt")]
+    updated_at: String,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct UiScene {
@@ -92,6 +94,7 @@ pub fn App() -> Element {
     let mut production_settings = use_signal(Vec::<serde_json::Value>::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
+    let mut view_character_id = use_signal(String::new);
     let mut query = use_signal(String::new);
     let mut notice = use_signal(String::new);
     let mut modal = use_signal(String::new);
@@ -221,7 +224,7 @@ pub fn App() -> Element {
         let title = project_title.read().trim().to_string();
         if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; projeto não criado.".into()); return; };
-        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new(), reference_image: String::new() };
+        let project = UiProject { id: uuid::Uuid::new_v4().to_string(), title, genre: project_genre.read().clone(), description: String::new(), reference_image: String::new(), updated_at: chrono::Utc::now().to_rfc3339() };
         let record = match serde_json::to_value(&project) { Ok(v) => v, Err(e) => { notice.set(e.to_string()); return; } };
         spawn(async move {
             match access.save("project", &record).await {
@@ -269,6 +272,36 @@ pub fn App() -> Element {
                     item_title.set(String::new()); item_description.set(String::new()); item_reference_image.set(String::new()); selected_character_ids.set(Vec::new()); video_source_image.set(String::new()); video_character_ids.set(Vec::new()); video_scene_id.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
                 },
                 Err(e) => notice.set(format!("Falha ao salvar registro: {e}")),
+            }
+        });
+    };
+    let upload_project_reference = move |evt: Event<FormData>| {
+        let Some(engine) = evt.files() else { return; };
+        let Some(name) = engine.files().first().cloned() else { return; };
+        let project_id = active_project.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
+        spawn(async move {
+            if let Some(bytes) = engine.read_file(&name).await {
+                if bytes.len() > 8 * 1024 * 1024 { notice.set("A imagem deve ter no máximo 8 MB.".into()); return; }
+                let ext = name.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                let mime = match ext.as_str() { "jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png" };
+                let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+                let data = format!("data:{mime};base64,{encoded}");
+                let existing = projects.read().iter().find(|p|p.id==project_id).cloned();
+                if let Some(mut project) = existing {
+                    project.reference_image = data;
+                    project.updated_at = chrono::Utc::now().to_rfc3339();
+                    match serde_json::to_value(&project) {
+                        Ok(record) => match access.save("project",&record).await {
+                            Ok(()) => {
+                                if let Some(p) = projects.write().iter_mut().find(|p|p.id==project_id) { *p=project; }
+                                notice.set("Imagem de referência do projeto salva.".into());
+                            }
+                            Err(e) => notice.set(format!("Falha ao salvar referência: {e}")),
+                        },
+                        Err(e) => notice.set(format!("Falha ao preparar imagem: {e}")),
+                    }
+                }
             }
         });
     };
