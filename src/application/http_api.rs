@@ -4,7 +4,7 @@
 use crate::storage::{repository::WorkspaceRepository, sqlite};
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
     routing::{delete, get, post},
     Json, Router,
@@ -18,6 +18,8 @@ use std::{net::SocketAddr, sync::Arc};
 struct ApiState {
     repository: WorkspaceRepository,
     session: Arc<String>,
+    login_password: Arc<String>,
+    secure_cookie: bool,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +40,28 @@ fn authorized(headers: &HeaderMap, expected: &str) -> bool {
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() { return false; }
     a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
+}
+
+#[derive(Deserialize)]
+struct LoginInput { password: String }
+
+async fn login(
+    State(state): State<ApiState>, Json(input): Json<LoginInput>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if !constant_time_eq(input.password.as_bytes(), state.login_password.as_bytes()) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let secure = if state.secure_cookie { "; Secure" } else { "" };
+    let cookie = format!("multiai_session={}; Path=/; HttpOnly; SameSite=Strict{secure}", state.session);
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?);
+    Ok(response)
+}
+
+async fn logout() -> impl IntoResponse {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("multiai_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0; Secure"));
+    response
 }
 
 async fn list_records(
@@ -137,9 +161,21 @@ pub async fn serve(database_url: &str, address: SocketAddr) -> anyhow::Result<()
     if session.len() < 32 {
         anyhow::bail!("MULTIAI_API_SESSION deve conter ao menos 32 caracteres");
     }
+    let login_password = std::env::var("MULTIAI_LOGIN_PASSWORD")
+        .map_err(|_| anyhow::anyhow!("MULTIAI_LOGIN_PASSWORD precisa estar configurado"))?;
+    if login_password.len() < 12 {
+        anyhow::bail!("MULTIAI_LOGIN_PASSWORD deve conter ao menos 12 caracteres");
+    }
+    let secure_cookie = std::env::var("MULTIAI_COOKIE_SECURE").map(|v|v!="false").unwrap_or(true);
     let pool = sqlite::connect(database_url).await?;
-    let state = ApiState { repository: WorkspaceRepository::new(pool), session: Arc::new(session) };
+    let state = ApiState {
+        repository: WorkspaceRepository::new(pool),
+        session: Arc::new(session),
+        login_password: Arc::new(login_password),
+        secure_cookie,
+    };
     let app = Router::new()
+        .route("/api/session", post(login).delete(logout))
         .route("/api/workspace/:entity", get(list_records).post(save_record))
         .route("/api/workspace/:entity/:id", get(get_record).delete(delete_record))
         .route("/api/comfy/submit", post(submit_comfy))
