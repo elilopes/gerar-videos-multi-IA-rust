@@ -1,27 +1,336 @@
 use dioxus::prelude::*;
 
+const STYLES: &str = include_str!("../assets/styles.css");
+
+#[derive(Clone, PartialEq)]
+struct UiProject { id: String, title: String, genre: String, description: String }
+#[derive(Clone, PartialEq)]
+struct UiScene { id: String, project_id: String, title: String, synopsis: String, status: String }
+#[derive(Clone, PartialEq)]
+struct UiCharacter { id: String, project_id: String, name: String, description: String, reference_image: String }
+#[derive(Clone, PartialEq)]
+struct UiConversation { id: String, project_id: String, title: String }
+#[derive(Clone, PartialEq)]
+struct UiVideo { id: String, project_id: String, title: String, status: String, resolution: String, quality: String }
+
 #[component]
 pub fn App() -> Element {
+    let mut page = use_signal(|| "overview".to_string());
+    let mut section = use_signal(|| "overview".to_string());
+    let mut projects = use_signal(Vec::<UiProject>::new);
+    let mut scenes = use_signal(Vec::<UiScene>::new);
+    let mut characters = use_signal(Vec::<UiCharacter>::new);
+    let mut conversations = use_signal(Vec::<UiConversation>::new);
+    let mut videos = use_signal(Vec::<UiVideo>::new);
+    let mut active_project = use_signal(String::new);
+    let mut active_conversation = use_signal(String::new);
+    let mut query = use_signal(String::new);
+    let mut notice = use_signal(String::new);
+    let mut modal = use_signal(String::new);
+    let mut project_title = use_signal(String::new);
+    let mut project_genre = use_signal(|| "Drama".to_string());
+    let mut item_title = use_signal(String::new());
+    let mut item_description = use_signal(String::new());
+    let mut comfy_url = use_signal(|| "http://127.0.0.1:8188".to_string());
+    let mut comfy_workflow = use_signal(String::new());
+    let mut comfy_prompt_node = use_signal(String::new());
+    let mut comfy_prompt_input = use_signal(|| "text".to_string());
+    let mut comfy_image_node = use_signal(String::new());
+    let mut comfy_image_input = use_signal(|| "image".to_string());
+    let mut comfy_image_data = use_signal(String::new());
+    let mut comfy_width_node = use_signal(String::new());
+    let mut comfy_width_input = use_signal(|| "width".to_string());
+    let mut comfy_height_node = use_signal(String::new());
+    let mut comfy_height_input = use_signal(|| "height".to_string());
+    let mut comfy_result = use_signal(String::new());
+    let mut comfy_busy = use_signal(false);
+    let mut prompt = use_signal(String::new());
+    let mut draft_message = use_signal(String::new());
+    let mut resolution = use_signal(|| "1080p".to_string());
+    let mut quality = use_signal(|| "high".to_string());
+    let mut search = use_signal(String::new());
+
+    let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
+    let project_id = active_project.read().clone();
+    let project_scenes: Vec<UiScene> = scenes.read().iter().filter(|s| s.project_id == project_id).cloned().collect();
+    let project_characters: Vec<UiCharacter> = characters.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
+    let project_conversations: Vec<UiConversation> = conversations.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
+    let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
+    let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
+
+    let open_project = move |id: String| { active_project.set(id); section.set("overview".into()); page.set("projects".into()); active_conversation.set(String::new()); };
+    let create_project = move |_| {
+        let title = project_title.read().trim().to_string();
+        if title.is_empty() { notice.set("Informe o nome do projeto.".into()); return; }
+        let id = uuid::Uuid::new_v4().to_string();
+        projects.write().push(UiProject { id: id.clone(), title, genre: project_genre.read().clone(), description: String::new() });
+        project_title.set(String::new()); modal.set(String::new()); active_project.set(id); page.set("projects".into()); section.set("overview".into());
+        notice.set("Projeto criado nesta sessão. Persistência SQLite será conectada à camada de repositório na próxima etapa.".into());
+    };
+    let create_item = move |_| {
+        let title = item_title.read().trim().to_string();
+        if title.is_empty() || active_project.read().is_empty() { return; }
+        let id = uuid::Uuid::new_v4().to_string();
+        match modal.read().as_str() {
+            "scene" => scenes.write().push(UiScene { id, project_id: active_project.read().clone(), title, synopsis: item_description.read().clone(), status: "draft".into() }),
+            "character" => characters.write().push(UiCharacter { id, project_id: active_project.read().clone(), name: title, description: item_description.read().clone(), reference_image: String::new() }),
+            "conversation" => conversations.write().push(UiConversation { id: id.clone(), project_id: active_project.read().clone(), title }),
+            "video" => videos.write().push(UiVideo { id, project_id: active_project.read().clone(), title, status: "draft".into(), resolution: resolution.read().clone(), quality: quality.read().clone() }),
+            _ => {}
+        }
+        if modal.read().as_str() == "conversation" { active_conversation.set(id); }
+        item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new());
+        notice.set("Item criado na interface.".into());
+    };
+
     rsx! {
-        main { class: "shell",
-            header {
-                h1 { "MultiAI Film Studio" }
-                p { "Edição Rust — Web e Desktop" }
+        style { "{STYLES}" }
+        div { class: "app-shell",
+            aside { class: "sidebar",
+                div { class: "brand", div { class: "brand-mark", "🎬" }, div { strong { "MultiAI" } span { "FILM STUDIO · RUST" } } }
+                div { class: "workspace-switch", span { class: "workspace-avatar", "M" } span { b { "Meu estúdio" } small { "Produção audiovisual" } } }
+                div { class: "nav-label", "ESTÚDIO" }
+                nav {
+                    button { class: if *page.read()=="overview" {"nav-item active"} else {"nav-item"}, onclick: move |_| page.set("overview".into()), "▦ Visão geral" }
+                    button { class: if *page.read()=="projects" {"nav-item active"} else {"nav-item"}, onclick: move |_| {page.set("projects".into());active_project.set(String::new());}, "▣ Projetos de vídeo" }
+                }
+                if current_project.is_some() && *page.read()=="projects" {
+                    div { class: "nav-label", "PROJETO ATUAL" }
+                    nav {
+                        for (key,label) in [("overview","Visão do projeto"),("production","Produção multi-IA"),("storyboard","Cenas e storyboard"),("characters","Personagens"),("conversations","Conversas"),("videos","Vídeos gerados"),("assets","Biblioteca de mídia")] {
+                            button { class: if *section.read()==key {"nav-item active"} else {"nav-item"}, onclick: move |_| section.set(key.into()), "{label}" }
+                        }
+                    }
+                }
+                div { class: "nav-label", "SISTEMA" }
+                nav {
+                    button { class: if *page.read()=="providers" {"nav-item active"} else {"nav-item"}, onclick: move |_| page.set("providers".into()), "✧ Provedores de IA" }
+                    button { class: if *page.read()=="comfyui" {"nav-item active"} else {"nav-item"}, onclick: move |_| page.set("comfyui".into()), "▧ ComfyUI" }
+                    button { class: if *page.read()=="settings" {"nav-item active"} else {"nav-item"}, onclick: move |_| page.set("settings".into()), "⚙ Configurações" }
+                }
+                div { class: "sidebar-bottom",
+                    div { class: "storage-card", div { class: "storage-head", "▤ Armazenamento" }, small { "Dados locais do estúdio" } }
+                    div { class: "profile", div { class: "profile-avatar", "EL" }, span { b { "Meu perfil" } small { "Workspace pessoal" } } }
+                }
             }
-            section { class: "notice",
-                h2 { "Fundação Rust inicializada" }
-                p { "A interface React será portada por módulos. As integrações ainda não migradas permanecem indisponíveis; nenhuma geração fictícia será apresentada." }
+            main { class: "main-area",
+                header { class: "topbar",
+                    div { class: "breadcrumbs", "Estúdio　›　", strong { "{match page.read().as_str() {"overview"=>"Visão geral","projects"=>"Projetos","providers"=>"Provedores de IA","comfyui"=>"ComfyUI",_=>"Configurações"}}" } }
+                    div { class: "top-actions",
+                        label { class: "search", "⌕", input { placeholder: "Buscar projetos...", value: "{search}", oninput: move |e| search.set(e.value()) } }
+                    }
+                }
+                div { class: "content",
+                    if !notice.read().is_empty() {
+                        div { class: "toast", "{notice}", button { onclick: move |_| notice.set(String::new()), "×" } }
+                    }
+                    if *page.read()=="overview" {
+                        div { class: "welcome-row",
+                            div { div { class: "eyebrow", "✧ ESTÚDIO DE PRODUÇÃO AUDIOVISUAL" }, h1 { "Transforme ideias em ", em { "cinema." } }, p { "Roteiros, conversas, cenas e vídeos organizados em projetos." } }
+                            button { class: "primary-button", onclick: move |_| modal.set("project".into()), "+ Novo projeto" }
+                        }
+                        section { class: "stats-grid",
+                            Stat { label: "Projetos", value: projects.read().len() }
+                            Stat { label: "Cenas", value: scenes.read().len() }
+                            Stat { label: "Personagens", value: characters.read().len() }
+                            Stat { label: "Vídeos", value: videos.read().len() }
+                        }
+                        section { class: "section-block",
+                            div { class: "section-heading", div { h2 { "Seus projetos de vídeo" } p { "Cada projeto reúne conversas, cenas, personagens e resultados." } }, button { class: "text-button", onclick: move |_| page.set("projects".into()), "Ver projetos →" } }
+                            if projects.read().is_empty() { EmptyState { title: "Comece seu primeiro projeto audiovisual", action: "Criar projeto", onclick: move |_| modal.set("project".into()) } }
+                            else { div { class: "project-grid",
+                                for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
+                                    button { class: "project-card", onclick: { let id=project.id.clone(); move |_| open_project(id.clone()) },
+                                        div { class: "project-art", "🎬", span { "{project.genre}" } }
+                                        div { class: "project-card-body", strong { "{project.title}" }, small { "{scenes.read().iter().filter(|s|s.project_id==project.id).count()} cenas · {videos.read().iter().filter(|v|v.project_id==project.id).count()} vídeos" } }
+                                    }
+                                }
+                            }}
+                        }
+                        section { class: "section-block", div { class: "section-heading", h2 { "Fluxo de produção" } }
+                            div { class: "workflow-grid",
+                                WorkflowCard { title: "Conversas do projeto", description: "Desenvolva e refine narrativas mantendo o contexto." }
+                                WorkflowCard { title: "Personagens consistentes", description: "Reutilize fichas e referências visuais entre cenas." }
+                                WorkflowCard { title: "Cenas independentes", description: "Organize cenas sem perder a identidade do projeto." }
+                                WorkflowCard { title: "Vídeos organizados", description: "Consulte versões e resultados da produção." }
+                            }
+                        }
+                    }
+                    if *page.read()=="projects" && current_project.is_none() {
+                        PageHeading { title: "Projetos de vídeo", subtitle: "Projetos, conversas, cenas, personagens e vídeos." }
+                        button { class: "primary-button", onclick: move |_| modal.set("project".into()), "+ Novo projeto" }
+                        if projects.read().is_empty() { EmptyState { title: "Nenhum projeto cadastrado", action: "Criar projeto", onclick: move |_| modal.set("project".into()) } }
+                        else { div { class: "project-grid",
+                            for project in projects.read().iter().filter(|p| p.title.to_lowercase().contains(&search.read().to_lowercase())) {
+                                button { class: "project-card", onclick: {let id=project.id.clone();move |_|open_project(id.clone())}, div { class: "project-art", "🎬" }, div { class: "project-card-body", strong { "{project.title}" }, small { "{project.genre}" } } }
+                            }
+                        }}
+                    }
+                    if *page.read()=="projects" && current_project.is_some() {
+                        div { class: "project-heading",
+                            button { class: "back-button", onclick: move |_| active_project.set(String::new()), "← Todos os projetos" }
+                            div { class: "project-heading-row", div { div { class: "eyebrow", "PROJETO DE VÍDEO" }, h1 { "{current_project.as_ref().unwrap().title}" }, p { "Conversas, cenas, personagens e vídeos deste projeto." } },
+                                button { class: "primary-button", onclick: move |_| modal.set(match section.read().as_str() {"storyboard"=>"scene","characters"=>"character","videos"=>"video",_=>"conversation"}.into()), "+ Adicionar" }
+                            }
+                            div { class: "project-tabs",
+                                for (key,label) in [("overview","Visão geral"),("production","Produção multi-IA"),("storyboard","Storyboard"),("characters","Personagens"),("conversations","Conversas"),("videos","Vídeos gerados"),("assets","Biblioteca de mídia")] {
+                                    button { class: if *section.read()==key {"active"} else {""}, onclick: move |_| section.set(key.into()), "{label}" }
+                                }
+                            }
+                        }
+                        if *section.read()=="overview" {
+                            section { class: "stats-grid",
+                                Stat { label: "Cenas", value: project_scenes.len() }
+                                Stat { label: "Personagens", value: project_characters.len() }
+                                Stat { label: "Conversas", value: project_conversations.len() }
+                                Stat { label: "Vídeos", value: project_videos.len() }
+                            }
+                            section { class: "project-summary-grid",
+                                SummaryCard { title: "Storyboard", detail: "{project_scenes.len()} cenas", onclick: move |_| section.set("storyboard".into()) }
+                                SummaryCard { title: "Personagens", detail: "{project_characters.len()} personagens", onclick: move |_| section.set("characters".into()) }
+                                SummaryCard { title: "Conversas", detail: "{project_conversations.len()} conversas", onclick: move |_| section.set("conversations".into()) }
+                                SummaryCard { title: "Vídeos", detail: "{project_videos.len()} vídeos", onclick: move |_| section.set("videos".into()) }
+                            }
+                        }
+                        if *section.read()=="production" {
+                            PageHeading { title: "Produção multi-IA", subtitle: "Planejamento, bíblia visual, memória visual e continuidade entre cenas." }
+                            div { class: "settings-grid",
+                                SettingCard { title: "Memória visual", description: "Preserva identidade, aparência, figurino e estilo a partir da bíblia visual.", detail: "Configuração por projeto · em migração" }
+                                SettingCard { title: "Continuidade entre cenas", description: "Usa o último frame da cena anterior como referência da próxima.", detail: "Configuração por projeto · em migração" }
+                            }
+                            p { class: "chat-disclaimer", "A execução multi-provedor e o salvamento destas configurações serão ligados ao repositório de produção na etapa de persistência." }
+                        }
+                        if *section.read()=="storyboard" {
+                            PageHeading { title: "Cenas e storyboard", subtitle: "Cenas deste projeto e seus estados de produção." }
+                            if project_scenes.is_empty() { EmptyState { title: "Nenhuma cena cadastrada", action: "Criar cena", onclick: move |_| modal.set("scene".into()) } }
+                            div { class: "scene-grid", for scene in project_scenes.iter() {
+                                article { class: "scene-card", div { class: "scene-art", "▧" }, div { class: "scene-body", div { strong { "{scene.title}" }, small { "{scene.synopsis}" } }, span { class: "status", "{scene.status}" } } }
+                            }}
+                        }
+                        if *section.read()=="characters" {
+                            PageHeading { title: "Personagens", subtitle: "Identidades e referências visuais do projeto." }
+                            if project_characters.is_empty() { EmptyState { title: "Nenhum personagem cadastrado", action: "Criar personagem", onclick: move |_| modal.set("character".into()) } }
+                            div { class: "character-grid", for character in project_characters.iter() {
+                                article { class: "character-card", div { class: "character-avatar", "♙" }, div { strong { "{character.name}" }, p { "{character.description}" } } }
+                            }}
+                        }
+                        if *section.read()=="conversations" {
+                            PageHeading { title: "Conversas", subtitle: "Discussões e mensagens vinculadas ao projeto." }
+                            if let Some(conversation) = selected_conversation {
+                                div { class: "chat-panel", div { class: "chat-head", h2 { "{conversation.title}" }, small { "Histórico de mensagens desta conversa" } },
+                                    div { class: "chat-messages", p { class: "chat-empty", "As mensagens serão persistidas quando o repositório SQLite estiver conectado à interface." } },
+                                    div { class: "chat-composer", textarea { rows: "2", placeholder: "Escreva uma mensagem...", value: "{draft_message}", oninput: move |e| draft_message.set(e.value()) }, button { class: "primary-button", onclick: move |_| {notice.set("A camada de mensagens ainda não está ligada ao armazenamento.".into());}, "Enviar" } }
+                                }
+                            } else {
+                                if project_conversations.is_empty() { EmptyState { title: "Nenhuma conversa criada", action: "Nova conversa", onclick: move |_| modal.set("conversation".into()) } }
+                                div { class: "conversation-list", for conversation in project_conversations.iter() {
+                                    button { class: "conversation-row", onclick: {let id=conversation.id.clone();move |_|active_conversation.set(id.clone())}, div { class: "provider-icon", "✉" }, div { strong { "{conversation.title}" }, small { "Conversa do projeto" } }, "›" }
+                                }}
+                            }
+                        }
+                        if *section.read()=="videos" {
+                            PageHeading { title: "Vídeos gerados", subtitle: "Histórico de rascunhos e resultados por projeto." }
+                            if project_videos.is_empty() { EmptyState { title: "Nenhum vídeo registrado", action: "Configurar vídeo", onclick: move |_| modal.set("video".into()) } }
+                            div { class: "video-list", for video in project_videos.iter() {
+                                article { class: "video-row", div { class: "video-thumb", "▶" }, div { strong { "{video.title}" }, small { "{video.resolution} · {video.quality} · {video.status}" } } }
+                            }}
+                        }
+                        if *section.read()=="assets" {
+                            PageHeading { title: "Biblioteca de mídia", subtitle: "Referências visuais e arquivos associados ao projeto." }
+                            div { class: "empty-state", "Os arquivos de mídia serão exibidos aqui após a migração do armazenamento binário." }
+                        }
+                    }
+                    if *page.read()=="providers" {
+                        PageHeading { title: "Provedores de IA", subtitle: "Estado real das integrações migradas. Serviços pendentes não são apresentados como conectados." }
+                        div { class: "provider-list",
+                            for (name,category,state) in [("ComfyUI","Imagem / workflows","Adaptador HTTP implementado"),("OpenAI","Texto / imagem","Pendente"),("Google Gemini","Texto","Pendente"),("Anthropic Claude","Texto","Pendente"),("Google Veo","Vídeo","Pendente"),("Kling","Vídeo","Pendente"),("Runway","Vídeo","Pendente"),("ElevenLabs","Áudio","Pendente"),("MiniMax","Vídeo / áudio","Pendente"),("Hugging Face","Modelos locais","Pendente")] {
+                                div { class: "provider-row", div { class: "provider-icon", "✧" }, div { class: "provider-info", strong { "{name}" }, small { "{category}" } }, span { class: "planned-pill", "{state}" } }
+                            }
+                        }
+                    }
+                    if *page.read()=="comfyui" {
+                        PageHeading { title: "ComfyUI", subtitle: "Configure o servidor, o workflow API e o mapeamento dos nós." }
+                        section { class: "planner-panel",
+                            label { "Endereço base do ComfyUI", input { value: "{comfy_url}", oninput: move |e| comfy_url.set(e.value()), placeholder: "http://127.0.0.1:8188" } }
+                            label { "Workflow no formato API (JSON)", textarea { rows: "10", value: "{comfy_workflow}", oninput: move |e| comfy_workflow.set(e.value()), placeholder: "Cole o JSON exportado em Save (API Format) no ComfyUI" } }
+                            div { class: "planner-fields",
+                                label { "Nó de prompt", input { value: "{comfy_prompt_node}", oninput: move |e| comfy_prompt_node.set(e.value()) } }
+                                label { "Input de prompt", input { value: "{comfy_prompt_input}", oninput: move |e| comfy_prompt_input.set(e.value()) } }
+                                label { "Nó de imagem", input { value: "{comfy_image_node}", oninput: move |e| comfy_image_node.set(e.value()) } }
+                                label { "Input de imagem", input { value: "{comfy_image_input}", oninput: move |e| comfy_image_input.set(e.value()) } }
+                                label { "Nó de largura", input { value: "{comfy_width_node}", oninput: move |e| comfy_width_node.set(e.value()) } }
+                                label { "Input de largura", input { value: "{comfy_width_input}", oninput: move |e| comfy_width_input.set(e.value()) } }
+                                label { "Nó de altura", input { value: "{comfy_height_node}", oninput: move |e| comfy_height_node.set(e.value()) } }
+                                label { "Input de altura", input { value: "{comfy_height_input}", oninput: move |e| comfy_height_input.set(e.value()) } }
+                            }
+                            label { "Prompt de teste", textarea { rows: "3", value: "{prompt}", oninput: move |e| prompt.set(e.value()), placeholder: "Descreva a imagem..." } }
+                            label { "Imagem de referência (Data URL base64)", textarea { rows: "3", value: "{comfy_image_data}", oninput: move |e| comfy_image_data.set(e.value()), placeholder: "data:image/png;base64,..." } }
+                            p { class: "chat-disclaimer", "O adaptador envia esta imagem por multipart/form-data para /upload/image antes de executar o workflow. O limite atual é 8 MB. Para arquivos locais, converta para Data URL até a etapa do seletor nativo." }
+                            button { class: "primary-button", disabled: *comfy_busy.read(), onclick: move |_| {
+                                let workflow = serde_json::from_str::<serde_json::Value>(&comfy_workflow.read());
+                                match workflow { Ok(_) => comfy_result.set("Workflow JSON válido. Configure os nós e use o serviço ComfyUiProvider para enviar a execução; a chamada HTTP ainda não está exposta nesta tela.".into()), Err(e) => comfy_result.set(format!("JSON inválido: {e}")) }
+                            }, "Validar workflow JSON" }
+                            if !comfy_result.read().is_empty() { p { class: "model-result", "{comfy_result}" } }
+                        }
+                    }
+                    if *page.read()=="settings" {
+                        PageHeading { title: "Configurações", subtitle: "Preferências e estado do runtime." }
+                        div { class: "settings-grid",
+                            SettingCard { title: "Armazenamento", description: "A versão original usa IndexedDB/Dexie. A migração Rust usa SQLite para Desktop.", detail: "SQLite · migração em andamento" }
+                            SettingCard { title: "Segurança", description: "Credenciais devem ser armazenadas no cofre do sistema operacional.", detail: "Keyring ainda não integrado" }
+                            SettingCard { title: "Runtime", description: "Interface Dioxus preparada para Web e Desktop.", detail: "Dioxus 0.6" }
+                            SettingCard { title: "Geração", description: "Nenhuma tarefa é marcada como concluída sem confirmação do provedor.", detail: "Sem execuções simuladas" }
+                        }
+                    }
+                }
             }
-            section {
-                h2 { "Módulos da plataforma" }
-                ul {
-                    li { "Projetos e persistência SQLite" }
-                    li { "Personagens e memória visual opcional" }
-                    li { "Continuidade opcional entre cenas" }
-                    li { "Provedores de geração e ComfyUI — em migração" }
-                    li { "Histórico de vídeos e créditos — em migração" }
+        }
+        if !modal.read().is_empty() {
+            div { class: "modal-backdrop",
+                div { class: "modal",
+                    div { class: "modal-head", h2 { "{match modal.read().as_str() {"project"=>"Novo projeto","scene"=>"Nova cena","character"=>"Novo personagem","conversation"=>"Nova conversa","video"=>"Configurar vídeo",_=>"Novo item"}}" }, button { class: "icon-button", onclick: move |_| modal.set(String::new()), "×" } }
+                    if *modal.read()=="project" {
+                        label { "Nome do projeto", input { value: "{project_title}", oninput: move |e| project_title.set(e.value()), placeholder: "Ex.: A Última Guerra" } }
+                        label { "Gênero", select { value: "{project_genre}", onchange: move |e| project_genre.set(e.value()), for genre in ["Drama","Ficção científica","Fantasia","Terror","Ação","Documentário","Comédia","Suspense"] { option { value: "{genre}", "{genre}" } } } }
+                        div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: create_project, "Criar projeto" } }
+                    } else {
+                        label { "Nome", input { value: "{item_title}", oninput: move |e| item_title.set(e.value()), placeholder: "Título" } }
+                        if *modal.read()=="scene" || *modal.read()=="character" {
+                            label { "Descrição / resumo", textarea { rows: "4", value: "{item_description}", oninput: move |e| item_description.set(e.value()) } }
+                        }
+                        if *modal.read()=="video" {
+                            label { "Resolução", select { value: "{resolution}", onchange: move |e| resolution.set(e.value()), for r in ["240p","480p","720p","1080p","1440p","4K"] { option { value: "{r}", "{r}" } } } }
+                            label { "Qualidade", select { value: "{quality}", onchange: move |e| quality.set(e.value()), option { value: "low", "Baixa" } option { value: "standard", "Padrão" } option { value: "high", "Alta" } option { value: "ultra", "Ultra" } } }
+                        }
+                        div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: create_item, "Salvar" } }
+                    }
                 }
             }
         }
     }
+}
+
+#[component]
+fn Stat(label: String, value: usize) -> Element {
+    rsx! { div { class: "stat-card", span { "{label}" }, strong { "{value:02}" }, small { "neste estúdio" } } }
+}
+#[component]
+fn EmptyState(title: String, action: String, onclick: EventHandler<MouseEvent>) -> Element {
+    rsx! { div { class: "empty-state", div { class: "empty-icon", "🎬" }, h3 { "{title}" }, button { class: "primary-button", onclick: move |e| onclick.call(e), "+ {action}" } } }
+}
+#[component]
+fn PageHeading(title: String, subtitle: String) -> Element {
+    rsx! { div { class: "page-title", div { h1 { "{title}" }, p { "{subtitle}" } } } }
+}
+#[component]
+fn WorkflowCard(title: String, description: String) -> Element {
+    rsx! { div { class: "workflow-card", div { "✧" }, strong { "{title}" }, p { "{description}" } } }
+}
+#[component]
+fn SummaryCard(title: String, detail: String, onclick: EventHandler<MouseEvent>) -> Element {
+    rsx! { button { class: "summary-panel", onclick: move |e| onclick.call(e), strong { "{title}" }, span { "{detail}" }, "›" } }
+}
+#[component]
+fn SettingCard(title: String, description: String, detail: String) -> Element {
+    rsx! { div { class: "settings-card", div { class: "settings-icon", "◈" }, h3 { "{title}" }, p { "{description}" }, span { class: "setting-value", "{detail}" } } }
 }
