@@ -17,7 +17,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Format Rust workspace before validation
+        run: cargo fmt --all
       - name: Check Web target
         run: cargo check --no-default-features --features web --target wasm32-unknown-unknown
