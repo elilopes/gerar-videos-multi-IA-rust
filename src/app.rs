@@ -77,6 +77,20 @@ pub fn App() -> Element {
                         conversations.set(co.into_iter().filter_map(|v| serde_json::from_value::<UiConversation>(v).ok()).collect());
                         videos.set(vi.into_iter().filter_map(|v| serde_json::from_value::<UiVideo>(v).ok()).collect());
                         messages.set(msg);
+                        if let Ok(settings) = service.list("comfy_settings", None).await {
+                            if let Some(config) = settings.first() {
+                                if let Some(value) = config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(value.to_string()); }
+                                if let Some(value) = config.get("workflow").and_then(|v|v.as_str()) { comfy_workflow.set(value.to_string()); }
+                                if let Some(value) = config.get("promptNode").and_then(|v|v.as_str()) { comfy_prompt_node.set(value.to_string()); }
+                                if let Some(value) = config.get("promptInput").and_then(|v|v.as_str()) { comfy_prompt_input.set(value.to_string()); }
+                                if let Some(value) = config.get("imageNode").and_then(|v|v.as_str()) { comfy_image_node.set(value.to_string()); }
+                                if let Some(value) = config.get("imageInput").and_then(|v|v.as_str()) { comfy_image_input.set(value.to_string()); }
+                                if let Some(value) = config.get("widthNode").and_then(|v|v.as_str()) { comfy_width_node.set(value.to_string()); }
+                                if let Some(value) = config.get("widthInput").and_then(|v|v.as_str()) { comfy_width_input.set(value.to_string()); }
+                                if let Some(value) = config.get("heightNode").and_then(|v|v.as_str()) { comfy_height_node.set(value.to_string()); }
+                                if let Some(value) = config.get("heightInput").and_then(|v|v.as_str()) { comfy_height_input.set(value.to_string()); }
+                            }
+                        }
                         workspace.set(Some(service));
                         #[cfg(not(target_arch = "wasm32"))]
                         persistence_status.set("SQLite local conectado".into());
@@ -160,6 +174,20 @@ pub fn App() -> Element {
                 Err(e) => notice.set(format!("Falha ao salvar mensagem: {e}")),
             }
         });
+    };
+    let save_comfy_settings = move |_| {
+        let Some(access) = workspace.read().clone() else { comfy_result.set("Armazenamento indisponível; configurações não salvas.".into()); return; };
+        let record = serde_json::json!({
+            "id":"default","baseUrl":comfy_url.read().clone(),"workflow":comfy_workflow.read().clone(),
+            "promptNode":comfy_prompt_node.read().clone(),"promptInput":comfy_prompt_input.read().clone(),
+            "imageNode":comfy_image_node.read().clone(),"imageInput":comfy_image_input.read().clone(),
+            "widthNode":comfy_width_node.read().clone(),"widthInput":comfy_width_input.read().clone(),
+            "heightNode":comfy_height_node.read().clone(),"heightInput":comfy_height_input.read().clone()
+        });
+        spawn(async move { match access.save("comfy_settings",&record).await {
+            Ok(())=>comfy_result.set("Configurações do ComfyUI salvas.".into()),
+            Err(e)=>comfy_result.set(format!("Falha ao salvar configurações: {e}")),
+        }});
     };
     rsx! {
         style { "{STYLES}" }
@@ -359,6 +387,7 @@ pub fn App() -> Element {
                             } } }
                             p { class: "chat-disclaimer", "O arquivo selecionado é codificado localmente e enviado pelo adaptador Rust como multipart/form-data para /upload/image antes da execução. Limite de 8 MB." }
                             div { class: "planner-actions",
+                                button { class: "secondary-button", onclick: save_comfy_settings, "Salvar configurações" }
                                 button { class: "secondary-button", onclick: move |_| {
                                     match serde_json::from_str::<serde_json::Value>(&comfy_workflow.read()) { Ok(_) => comfy_result.set("JSON do workflow válido.".into()), Err(e) => comfy_result.set(format!("JSON inválido: {e}")) }
                                 }, "Validar workflow JSON" }
