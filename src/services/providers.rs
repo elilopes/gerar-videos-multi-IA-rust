@@ -9,6 +9,10 @@ pub struct ProviderRequest {
     pub prompt: String,
     pub model: Option<String>,
     #[serde(default)]
+    pub negative_prompt: Option<String>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
     pub reference_images: Vec<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -69,8 +73,10 @@ pub trait VideoProvider: Send + Sync {
 /// a node ID and input key; unmapped inputs are left untouched.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ComfyUiNodeMappings {
+    pub model: Option<NodeInput>,
     pub prompt: Option<NodeInput>,
     pub negative_prompt: Option<NodeInput>,
+    pub seed: Option<NodeInput>,
     pub width: Option<NodeInput>,
     pub height: Option<NodeInput>,
     pub seed: Option<NodeInput>,
@@ -102,14 +108,19 @@ impl ComfyUiProvider {
         }
         let mut workflow = self.workflow.clone();
         set_node_input(&mut workflow, self.mappings.prompt.as_ref(), json!(request.prompt))?;
+        if let Some(model) = request.model.as_ref() {
+            set_node_input(&mut workflow, self.mappings.model.as_ref(), json!(model))?;
+        }
+        if let Some(negative_prompt) = request.negative_prompt.as_ref() {
+            set_node_input(&mut workflow, self.mappings.negative_prompt.as_ref(), json!(negative_prompt))?;
+        }
+        if let Some(seed) = request.seed {
+            set_node_input(&mut workflow, self.mappings.seed.as_ref(), json!(seed))?;
+        }
         set_node_input(&mut workflow, self.mappings.width.as_ref(), json!(request.width.unwrap_or(1024)))?;
         set_node_input(&mut workflow, self.mappings.height.as_ref(), json!(request.height.unwrap_or(1024)))?;
         if let Some(image) = request.reference_images.first() {
             set_node_input(&mut workflow, self.mappings.image.as_ref(), json!(image))?;
-        }
-        if let Some(model) = request.model.as_ref() {
-            // A model is only injected when the workflow explicitly maps it.
-            let _ = model;
         }
         Ok(workflow)
     }
@@ -215,7 +226,7 @@ mod tests {
             ..Default::default()
         });
         let result = provider.workflow_for(&ProviderRequest {
-            prompt:"new prompt".into(), model:None, reference_images:vec![], width:1280, height:720
+            prompt:"new prompt".into(), model:None, negative_prompt:None, seed:None, reference_images:vec![], width:1280, height:720
         }).unwrap();
         assert_eq!(result.pointer("/1/inputs/text").and_then(Value::as_str), Some("new prompt"));
         assert_eq!(result.pointer("/1/inputs/width").and_then(Value::as_u64), Some(1280));
