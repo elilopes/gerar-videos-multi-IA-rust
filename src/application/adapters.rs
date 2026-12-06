@@ -21,6 +21,7 @@ impl SqliteWorkspaceStore {
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait(?Send)]
 impl WorkspaceStore for SqliteWorkspaceStore {
+    async fn authenticate(&self, _password: &str) -> Result<()> { Ok(()) }
     async fn save(&self, entity: &str, value: &Value) -> Result<()> { self.repository.save(entity, value).await }
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>> { self.repository.list(entity, project_id).await }
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>> { self.repository.get(entity, id).await }
@@ -49,6 +50,12 @@ impl HttpWorkspaceStore {
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl WorkspaceStore for HttpWorkspaceStore {
+    async fn authenticate(&self, password: &str) -> Result<()> {
+        self.client.post(format!("{}/api/session", self.base_url)).json(&serde_json::json!({"password":password}))
+            .send().await?.error_for_status().context("Falha na autenticação da API Web")?;
+        Ok(())
+    }
+
     async fn save(&self, entity: &str, value: &Value) -> Result<()> {
         self.client.post(self.endpoint(entity)).json(value).send().await?
             .error_for_status().context("API recusou o salvamento do registro")?;
