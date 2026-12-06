@@ -850,6 +850,12 @@ pub fn App() -> Element {
                             div { class: "planner-fields",
                                 label { "Nó de prompt", input { value: "{comfy_prompt_node}", oninput: move |e| comfy_prompt_node.set(e.value()) } }
                                 label { "Input de prompt", input { value: "{comfy_prompt_input}", oninput: move |e| comfy_prompt_input.set(e.value()) } }
+                                label { "Nó de prompt negativo", input { value: "{comfy_negative_node}", oninput: move |e| comfy_negative_node.set(e.value()) } }
+                                label { "Input negativo", input { value: "{comfy_negative_input}", oninput: move |e| comfy_negative_input.set(e.value()) } }
+                                label { "Nó de seed", input { value: "{comfy_seed_node}", oninput: move |e| comfy_seed_node.set(e.value()) } }
+                                label { "Input de seed", input { value: "{comfy_seed_input}", oninput: move |e| comfy_seed_input.set(e.value()) } }
+                                label { "Nó de frames", input { value: "{comfy_frames_node}", oninput: move |e| comfy_frames_node.set(e.value()) } }
+                                label { "Input de frames", input { value: "{comfy_frames_input}", oninput: move |e| comfy_frames_input.set(e.value()) } }
                                 label { "Nó de imagem", input { value: "{comfy_image_node}", oninput: move |e| comfy_image_node.set(e.value()) } }
                                 label { "Input de imagem", input { value: "{comfy_image_input}", oninput: move |e| comfy_image_input.set(e.value()) } }
                                 label { "Nó de largura", input { value: "{comfy_width_node}", oninput: move |e| comfy_width_node.set(e.value()) } }
@@ -857,7 +863,14 @@ pub fn App() -> Element {
                                 label { "Nó de altura", input { value: "{comfy_height_node}", oninput: move |e| comfy_height_node.set(e.value()) } }
                                 label { "Input de altura", input { value: "{comfy_height_input}", oninput: move |e| comfy_height_input.set(e.value()) } }
                             }
-                            label { "Prompt de teste", textarea { rows: "3", value: "{prompt}", oninput: move |e| prompt.set(e.value()), placeholder: "Descreva a imagem..." } }
+                            label { "Prompt positivo", textarea { rows: "3", value: "{prompt}", oninput: move |e| prompt.set(e.value()), placeholder: "Descreva a imagem ou vídeo..." } }
+                            label { "Prompt negativo (opcional)", textarea { rows: "2", value: "{comfy_negative_prompt}", oninput: move |e| comfy_negative_prompt.set(e.value()) } }
+                            div { class: "planner-fields",
+                                label { "Largura", input { r#type: "number", min: "64", max: "8192", step: "8", value: "{comfy_width}", oninput: move |e| comfy_width.set(e.value()) } }
+                                label { "Altura", input { r#type: "number", min: "64", max: "8192", step: "8", value: "{comfy_height}", oninput: move |e| comfy_height.set(e.value()) } }
+                                label { "Frames", input { r#type: "number", min: "1", max: "2000", value: "{comfy_frames}", oninput: move |e| comfy_frames.set(e.value()) } }
+                                label { "Seed (-1 = aleatória)", input { r#type: "number", value: "{comfy_seed}", oninput: move |e| comfy_seed.set(e.value()) } }
+                            }
                             label { "Imagem de referência (upload multipart)", input { r#type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", onchange: move |evt| {
                                 let Some(engine) = evt.files() else { comfy_result.set("Nenhum arquivo foi selecionado.".into()); return; };
                                 let names = engine.files();
