@@ -19,7 +19,7 @@ impl SqliteWorkspaceStore {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
+#[async_trait(?Send)]
 impl WorkspaceStore for SqliteWorkspaceStore {
     async fn save(&self, entity: &str, value: &Value) -> Result<()> { self.repository.save(entity, value).await }
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>> { self.repository.list(entity, project_id).await }
