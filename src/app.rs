@@ -140,6 +140,7 @@ pub fn App() -> Element {
     let mut comfy_height_node = use_signal(String::new);
     let mut comfy_height_input = use_signal(|| "height".to_string());
     let mut comfy_result = use_signal(String::new);
+    let mut comfy_diagnostics = use_signal(|| None::<serde_json::Value>);
     let mut comfy_busy = use_signal(|| false);
     let mut prompt = use_signal(String::new);
     let mut draft_message = use_signal(String::new);
@@ -495,6 +496,22 @@ pub fn App() -> Element {
                     draft_message.set(String::new());
                 },
                 Err(e) => notice.set(format!("Falha ao salvar mensagem: {e}")),
+            }
+        });
+    };
+    let test_comfy_connection = move |_| {
+        let url = comfy_url.read().clone();
+        comfy_result.set("Consultando /system_stats, /object_info e /queue…".into());
+        spawn(async move {
+            match diagnose_comfy(url).await {
+                Ok(result) => {
+                    comfy_diagnostics.set(Some(result));
+                    comfy_result.set("ComfyUI conectado. Diagnóstico real atualizado.".into());
+                }
+                Err(e) => {
+                    comfy_diagnostics.set(None);
+                    comfy_result.set(format!("Falha no diagnóstico do ComfyUI: {e}"));
+                }
             }
         });
     };
@@ -910,6 +927,7 @@ pub fn App() -> Element {
                             } } }
                             p { class: "chat-disclaimer", "O arquivo selecionado é codificado localmente e enviado pelo adaptador Rust como multipart/form-data para /upload/image antes da execução. Limite de 8 MB." }
                             div { class: "planner-actions",
+                                button { class: "secondary-button", onclick: test_comfy_connection, "Testar conexão e detectar recursos" }
                                 button { class: "secondary-button", onclick: save_comfy_settings, "Salvar configurações" }
                                 button { class: "secondary-button", onclick: move |_| {
                                     match serde_json::from_str::<serde_json::Value>(&comfy_workflow.read()) { Ok(_) => comfy_result.set("JSON do workflow válido.".into()), Err(e) => comfy_result.set(format!("JSON inválido: {e}")) }
@@ -969,6 +987,14 @@ pub fn App() -> Element {
                                         }
                                     }
                                 }, if *comfy_busy.read() { "Enviando…" } else { "Enviar para ComfyUI" } }
+                            }
+                            if let Some(diag) = comfy_diagnostics.read().as_ref() {
+                                div { class: "comfy-diagnostics",
+                                    div { small { "GPU / dispositivo" }, strong { {diag.get("device_name").and_then(|v|v.as_str()).unwrap_or("Não informado")} } }
+                                    div { small { "VRAM total" }, strong { "{diag.get("vram_total").and_then(|v|v.as_u64()).unwrap_or(0)} bytes" } }
+                                    div { small { "Nós detectados" }, strong { {diag.get("node_count").and_then(|v|v.as_u64()).unwrap_or(0)} } }
+                                    div { small { "Fila" }, strong { "{diag.get("queue_running").and_then(|v|v.as_u64()).unwrap_or(0)} executando · {diag.get("queue_pending").and_then(|v|v.as_u64()).unwrap_or(0)} pendentes" } }
+                                }
                             }
                             if !comfy_result.read().is_empty() { p { class: "model-result", "{comfy_result}" } }
                         }
@@ -1209,6 +1235,41 @@ fn SummaryCard(title: String, detail: String, onclick: EventHandler<MouseEvent>)
 #[component]
 fn SettingCard(title: String, description: String, detail: String) -> Element {
     rsx! { div { class: "settings-card", div { class: "settings-icon", "◈" }, h3 { "{title}" }, p { "{description}" }, span { class: "setting-value", "{detail}" } } }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn diagnose_comfy(url: String) -> anyhow::Result<serde_json::Value> {
+    let base = url.trim_end_matches('/');
+    let client = reqwest::Client::new();
+    let (system,nodes,queue) = tokio::try_join!(
+        client.get(format!("{base}/system_stats")).send(),
+        client.get(format!("{base}/object_info")).send(),
+        client.get(format!("{base}/queue")).send()
+    )?;
+    let system: serde_json::Value = system.error_for_status()?.json().await?;
+    let nodes: serde_json::Value = nodes.error_for_status()?.json().await?;
+    let queue: serde_json::Value = queue.error_for_status()?.json().await?;
+    let device_name = system.pointer("/devices/0/name").and_then(|v|v.as_str())
+        .or_else(||system.pointer("/system/device_name").and_then(|v|v.as_str())).unwrap_or("Não informado");
+    Ok(serde_json::json!({
+        "device_name":device_name,
+        "vram_total":system.pointer("/devices/0/vram_total").and_then(|v|v.as_u64()).unwrap_or(0),
+        "node_count":nodes.as_object().map(|v|v.len()).unwrap_or(0),
+        "queue_running":queue.get("queue_running").and_then(|v|v.as_array()).map(|v|v.len()).unwrap_or(0),
+        "queue_pending":queue.get("queue_pending").and_then(|v|v.as_array()).map(|v|v.len()).unwrap_or(0)
+    }))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn diagnose_comfy(url: String) -> anyhow::Result<serde_json::Value> {
+    let origin = web_sys::window().ok_or_else(||anyhow::anyhow!("Janela do navegador indisponível"))?.location().origin()
+        .map_err(|_|anyhow::anyhow!("Origem Web indisponível"))?;
+    let endpoint = format!("{origin}/api/comfy/diagnostics?base_url={}",urlencoding::encode(&url));
+    let response = reqwest::Client::new().get(endpoint).send().await?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await?;
+    if !status.is_success() { anyhow::bail!("Backend Web retornou HTTP {status} ao diagnosticar ComfyUI"); }
+    Ok(body)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
