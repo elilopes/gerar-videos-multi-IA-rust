@@ -31,6 +31,8 @@ WorkspaceService is the application boundary used by both builds.
 - Chat history persists, but sending a message does not yet invoke a real LLM response.
 - Frame interpolation, upscaling and quality audit preferences persist, but those post-processing pipelines are not implemented by this migration yet.
 - Media is currently stored as Base64 JSON in SQLite (8 MB per file); production-scale media storage should move to a binary/object-storage adapter.
+- The current ComfyUI job accepts one reference image per run; separate character-reference and previous-scene-frame image mappings are not yet ported.
+- Existing React Dexie/IndexedDB data is not automatically imported into the Rust SQLite workspace.
 - Full browser/Desktop manual interaction tests and provider-backed generation tests still require a running deployment with ComfyUI and credentials.
 
 ## CI
