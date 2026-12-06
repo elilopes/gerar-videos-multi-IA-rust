@@ -220,6 +220,8 @@ pub fn App() -> Element {
     let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
     let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
     let selected_character = project_characters.iter().find(|c| c.id == *view_character_id.read()).cloned();
+    let character_video_titles = selected_character.as_ref().map(|c| project_videos.iter().filter(|v|v.character_ids.contains(&c.id)).map(|v|v.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
+    let character_scene_titles = selected_character.as_ref().map(|c| project_scenes.iter().filter(|scene|scene.character_ids.contains(&c.id)).map(|scene|scene.title.clone()).collect::<Vec<_>>().join(" · ")).unwrap_or_default();
 
     let create_project = move |_| {
         let title = project_title.read().trim().to_string();
@@ -756,9 +758,9 @@ pub fn App() -> Element {
                     strong { "Descrição e identidade visual" }
                     p { "{character.description}" }
                     strong { "Vídeos associados" }
-                    p { "{project_videos.iter().filter(|v|v.character_ids.contains(&character.id)).map(|v|v.title.as_str()).collect::<Vec<_>>().join(" · ")}" }
+                    p { "{character_video_titles}" }
                     strong { "Cenas associadas" }
-                    p { "{project_scenes.iter().filter(|scene|scene.character_ids.contains(&character.id)).map(|scene|scene.title.as_str()).collect::<Vec<_>>().join(" · ")}" }
+                    p { "{character_scene_titles}" }
                 }
             }
         }
