@@ -114,7 +114,7 @@ pub fn App() -> Element {
             }
             main { class: "main-area",
                 header { class: "topbar",
-                    div { class: "breadcrumbs", "Estúdio　›　", strong { "{match page.read().as_str() {"overview"=>"Visão geral","projects"=>"Projetos","providers"=>"Provedores de IA","comfyui"=>"ComfyUI",_=>"Configurações"}}" } }
+                    div { class: "breadcrumbs", "Estúdio　›　", strong { {match page.read().as_str() {"overview"=>"Visão geral","projects"=>"Projetos","providers"=>"Provedores de IA","comfyui"=>"ComfyUI",_=>"Configurações"}} } }
                     div { class: "top-actions",
                         label { class: "search", "⌕", input { placeholder: "Buscar projetos...", value: "{search}", oninput: move |e| search.set(e.value()) } }
                     }
@@ -328,7 +328,7 @@ pub fn App() -> Element {
         if !modal.read().is_empty() {
             div { class: "modal-backdrop",
                 div { class: "modal",
-                    div { class: "modal-head", h2 { "{match modal.read().as_str() {"project"=>"Novo projeto","scene"=>"Nova cena","character"=>"Novo personagem","conversation"=>"Nova conversa","video"=>"Configurar vídeo",_=>"Novo item"}}" }, button { class: "icon-button", onclick: move |_| modal.set(String::new()), "×" } }
+                    div { class: "modal-head", h2 { {match modal.read().as_str() {"project"=>"Novo projeto","scene"=>"Nova cena","character"=>"Novo personagem","conversation"=>"Nova conversa","video"=>"Configurar vídeo",_=>"Novo item"}} }, button { class: "icon-button", onclick: move |_| modal.set(String::new()), "×" } }
                     if *modal.read()=="project" {
                         label { "Nome do projeto", input { value: "{project_title}", oninput: move |e| project_title.set(e.value()), placeholder: "Ex.: A Última Guerra" } }
                         label { "Gênero", select { value: "{project_genre}", onchange: move |e| project_genre.set(e.value()), for genre in ["Drama","Ficção científica","Fantasia","Terror","Ação","Documentário","Comédia","Suspense"] { option { value: "{genre}", "{genre}" } } } }
