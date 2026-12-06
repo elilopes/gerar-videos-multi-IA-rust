@@ -219,6 +219,7 @@ pub fn App() -> Element {
     let project_conversations: Vec<UiConversation> = conversations.read().iter().filter(|c| c.project_id == project_id).cloned().collect();
     let project_videos: Vec<UiVideo> = videos.read().iter().filter(|v| v.project_id == project_id).cloned().collect();
     let selected_conversation = conversations.read().iter().find(|c| c.id == *active_conversation.read()).cloned();
+    let selected_character = project_characters.iter().find(|c| c.id == *view_character_id.read()).cloned();
 
     let create_project = move |_| {
         let title = project_title.read().trim().to_string();
@@ -541,6 +542,19 @@ pub fn App() -> Element {
                             }
                         }
                         if *section.read()=="overview" {
+                            section { class: "project-reference-panel",
+                                div { class: "project-reference-preview",
+                                    if !current_project.as_ref().unwrap().reference_image.is_empty() { img { src: "{current_project.as_ref().unwrap().reference_image}", alt: "Referência visual do projeto" } } else { "▧" }
+                                }
+                                div { class: "project-reference-copy",
+                                    strong { "Imagem de referência do projeto" }
+                                    p { "Envie uma imagem de estilo, cenário ou identidade visual para orientar as cenas e vídeos desta produção." }
+                                    label { class: "secondary-button",
+                                        if current_project.as_ref().unwrap().reference_image.is_empty() { "Enviar imagem" } else { "Substituir imagem" }
+                                        input { r#type: "file", accept: "image/*", onchange: upload_project_reference }
+                                    }
+                                }
+                            }
                             section { class: "stats-grid",
                                 Stat { label: "Cenas", value: project_scenes.len() }
                                 Stat { label: "Personagens", value: project_characters.len() }
@@ -623,14 +637,17 @@ pub fn App() -> Element {
                             PageHeading { title: "Cenas e storyboard", subtitle: "Cenas deste projeto e seus estados de produção." }
                             if project_scenes.is_empty() { EmptyState { title: "Nenhuma cena cadastrada", action: "Criar cena", onclick: move |_| modal.set("scene".into()) } }
                             div { class: "scene-grid", for scene in project_scenes.iter() {
-                                article { class: "scene-card", div { class: "scene-art", "▧" }, div { class: "scene-body", div { strong { "{scene.title}" }, small { "{scene.synopsis}" } }, span { class: "status", "{scene.status}" } } }
+                                article { class: "scene-card", div { class: "scene-art", "▧" }, div { class: "scene-body", div { strong { "{scene.title}" }, small { "{scene.synopsis}" }, small { "{scene.character_ids.len()} personagem(ns) associado(s)" } }, span { class: "status", "{scene.status}" } } }
                             }}
                         }
                         if *section.read()=="characters" {
                             PageHeading { title: "Personagens", subtitle: "Identidades e referências visuais do projeto." }
                             if project_characters.is_empty() { EmptyState { title: "Nenhum personagem cadastrado", action: "Criar personagem", onclick: move |_| modal.set("character".into()) } }
                             div { class: "character-grid", for character in project_characters.iter() {
-                                article { class: "character-card", div { class: "character-avatar", "♙" }, div { strong { "{character.name}" }, p { "{character.description}" } } }
+                                button { class: "character-card character-card-button", onclick: { let id=character.id.clone(); move |_| view_character_id.set(id.clone()) },
+                                    div { class: "character-avatar", if !character.reference_image.is_empty() { img { src: "{character.reference_image}", alt: "{character.name}" } } else { "♙" } },
+                                    div { strong { "{character.name}" }, p { "{character.description}" }, small { "Abrir visualizador · {project_videos.iter().filter(|v|v.character_ids.contains(&character.id)).count()} vídeos associados" } }
+                                }
                             }}
                         }
                         if *section.read()=="conversations" {
@@ -651,11 +668,22 @@ pub fn App() -> Element {
                             PageHeading { title: "Vídeos gerados", subtitle: "Histórico de rascunhos e resultados por projeto." }
                             if project_videos.is_empty() { EmptyState { title: "Nenhum vídeo registrado", action: "Configurar vídeo", onclick: move |_| modal.set("video".into()) } }
                             div { class: "video-list", for video in project_videos.iter() {
-                                article { class: "video-row", div { class: "video-thumb", "▶" }, div { strong { "{video.title}" }, small { "{video.resolution} · {video.quality} · {video.status}" } } }
+                                article { class: "video-row", div { class: "video-thumb", "▶" }, div {
+                                    strong { "{video.title}" }
+                                    small { "{video.status} · {video.provider} · {video.resolution} · {video.quality}" }
+                                    small { "{video.duration_seconds}s · {video.variants_count} variante(s) · {video.audio_mode}" }
+                                    if !video.scene_id.is_empty() { small { "Cena vinculada" } }
+                                } if !video.url.is_empty() { a { href: "{video.url}", target: "_blank", "Abrir vídeo" } } }
                             }}
                         }
                         if *section.read()=="assets" {
                             PageHeading { title: "Biblioteca de mídia", subtitle: "Referências visuais e arquivos associados ao projeto." }
+                            section { class: "project-reference-panel",
+                                div { class: "project-reference-preview",
+                                    if !current_project.as_ref().unwrap().reference_image.is_empty() { img { src: "{current_project.as_ref().unwrap().reference_image}", alt: "Referência visual do projeto" } } else { "▧" }
+                                }
+                                div { class: "project-reference-copy", strong { "Referência visual do projeto" }, label { class: "secondary-button", "Enviar / substituir imagem", input { r#type: "file", accept: "image/*", onchange: upload_project_reference } } }
+                            }
                             label { "Importar arquivo (máximo 8 MB)"
                                 input { r#type: "file", onchange: upload_media }
                             }
@@ -753,6 +781,22 @@ pub fn App() -> Element {
                             SettingCard { title: "Geração", description: "Nenhuma tarefa é marcada como concluída sem confirmação do provedor.", detail: "Sem execuções simuladas" }
                         }
                     }
+                }
+            }
+        }
+        if let Some(character) = selected_character {
+            div { class: "modal-backdrop",
+                div { class: "modal character-viewer",
+                    div { class: "modal-head", h2 { "Visualizador de personagem · {character.name}" }, button { class: "icon-button", onclick: move |_| view_character_id.set(String::new()), "×" } }
+                    div { class: "character-viewer-stage",
+                        if !character.reference_image.is_empty() { img { src: "{character.reference_image}", alt: "{character.name}" } } else { "Sem imagem de referência" }
+                    }
+                    strong { "Descrição e identidade visual" }
+                    p { "{character.description}" }
+                    strong { "Vídeos associados" }
+                    p { "{project_videos.iter().filter(|v|v.character_ids.contains(&character.id)).map(|v|v.title.as_str()).collect::<Vec<_>>().join(" · ")}" }
+                    strong { "Cenas associadas" }
+                    p { "{project_scenes.iter().filter(|scene|scene.character_ids.contains(&character.id)).map(|scene|scene.title.as_str()).collect::<Vec<_>>().join(" · ")}" }
                 }
             }
         }
