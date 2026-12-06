@@ -11,7 +11,7 @@ This document distinguishes implemented persistence/UI flows from provider capab
 - Video drafts with scene, resolution, quality, duration, variants, audio mode, source image and character associations.
 - Project media import with an 8 MB per-file limit.
 - Production planner settings: production mode, budget limit, concurrency, retries, fallback/simultaneous provider IDs, visual bible, visual continuity and enhancement preferences.
-- Provider endpoint/model metadata configuration. Secret API keys are deliberately not written to SQLite or browser storage.
+- Provider endpoint/model metadata configuration with secrets stored in the Desktop OS keyring or the Web API host keyring. Secret API keys are never written to SQLite or browser storage.
 - ComfyUI workflow JSON, node mappings for prompt/negative prompt/seed/frames/image/width/height, reference-image upload, project/scene association, real submission, diagnostics, job status refresh and video-history synchronization.
 
 ## Shared persistence
@@ -25,7 +25,7 @@ WorkspaceService is the application boundary used by both builds.
 
 ## Capabilities not yet at React parity
 
-- A native OS keyring / server-side secret vault for provider API keys is not yet implemented. Provider endpoint/model metadata can be saved; no secret key is saved or shown as configured.
+- Provider secrets are stored through the platform keyring. The Web API host must have an available OS keyring/Secret Service; headless deployments without one cannot save provider keys.
 - Provider execution adapters other than ComfyUI remain unavailable. OpenAI, Gemini, Claude, Veo, Kling, Runway, ElevenLabs, MiniMax and Hugging Face are not reported as connected.
 - Automatic credit/balance queries are not implemented for those providers; the UI must not invent credit values.
 - Chat history persists, but sending a message does not yet invoke a real LLM response.
