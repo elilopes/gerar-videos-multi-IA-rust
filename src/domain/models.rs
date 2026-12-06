@@ -65,6 +65,13 @@ impl Default for VisualContinuitySettings {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum VideoResolution { P240, P480, P720, P1080, P1440, K4 }
+pub enum VideoResolution {
+    #[serde(rename = "240p")] P240,
+    #[serde(rename = "480p")] P480,
+    #[serde(rename = "720p")] P720,
+    #[serde(rename = "1080p")] P1080,
+    #[serde(rename = "1440p")] P1440,
+    #[serde(rename = "4K")] K4,
+}
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum VideoQuality { Low, Standard, High, Ultra }
