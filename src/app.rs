@@ -1038,6 +1038,7 @@ pub fn App() -> Element {
                                             let Some(access) = workspace.read().clone() else { comfy_result.set("Armazenamento indisponível.".into()); return; };
                                             let job_id = snapshot.get("promptId").and_then(|v|v.as_str()).unwrap_or("").to_string();
                                             let run_id = snapshot.get("id").and_then(|v|v.as_str()).unwrap_or("").to_string();
+                                            let video_id = snapshot.get("videoId").and_then(|v|v.as_str()).unwrap_or("").to_string();
                                             let url = url.clone();
                                             let old = snapshot.clone();
                                             spawn(async move {
@@ -1050,6 +1051,18 @@ pub fn App() -> Element {
                                                         match access.save("comfy_run",&updated).await {
                                                             Ok(()) => {
                                                                 if let Some(item) = comfy_runs.write().iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==Some(run_id.as_str())) { *item=updated.clone(); }
+                                                                if !video_id.is_empty() {
+                                                                    if let Ok(Some(mut video)) = access.get("video",&video_id).await {
+                                                                        let state = updated.get("status").and_then(|v|v.as_str()).unwrap_or("running");
+                                                                        video["status"] = serde_json::Value::String(match state { "completed" => "ready", "failed" => "failed", _ => "generating" }.into());
+                                                                        if let Some(output) = updated.get("outputUrl") { video["url"] = output.clone(); }
+                                                                        if let Err(e) = access.save("video",&video).await {
+                                                                            notice.set(format!("Job atualizado, mas falhou ao sincronizar histórico do vídeo: {e}"));
+                                                                        } else if let Ok(parsed) = serde_json::from_value::<UiVideo>(video) {
+                                                                            if let Some(item) = videos.write().iter_mut().find(|v|v.id==video_id) { *item=parsed.clone(); } else { videos.write().push(parsed); }
+                                                                        }
+                                                                    }
+                                                                }
                                                                 comfy_result.set(format!("Job atualizado: {}", updated.get("status").and_then(|v|v.as_str()).unwrap_or("unknown")));
                                                             }
                                                             Err(e) => comfy_result.set(format!("Falha ao persistir status: {e}")),
