@@ -8,6 +8,13 @@ use std::sync::Arc;
 #[async_trait(?Send)]
 pub trait WorkspaceStore {
     async fn authenticate(&self, _password: &str) -> Result<()> { Ok(()) }
+    async fn set_secret(&self, _provider_id: &str, _secret: &str) -> Result<()> {
+        bail!("Cofre de credenciais não disponível neste adaptador")
+    }
+    async fn has_secret(&self, _provider_id: &str) -> Result<bool> { Ok(false) }
+    async fn delete_secret(&self, _provider_id: &str) -> Result<()> {
+        bail!("Cofre de credenciais não disponível neste adaptador")
+    }
     async fn save(&self, entity: &str, value: &Value) -> Result<()>;
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>>;
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>>;
@@ -24,6 +31,22 @@ impl WorkspaceService {
 
     pub async fn authenticate(&self, password: &str) -> Result<()> {
         self.store.authenticate(password).await
+    }
+
+    pub async fn set_secret(&self, provider_id: &str, secret: &str) -> Result<()> {
+        validate_provider_id(provider_id)?;
+        if secret.trim().is_empty() { bail!("A chave do provedor não pode ficar vazia"); }
+        self.store.set_secret(provider_id, secret).await
+    }
+
+    pub async fn has_secret(&self, provider_id: &str) -> Result<bool> {
+        validate_provider_id(provider_id)?;
+        self.store.has_secret(provider_id).await
+    }
+
+    pub async fn delete_secret(&self, provider_id: &str) -> Result<()> {
+        validate_provider_id(provider_id)?;
+        self.store.delete_secret(provider_id).await
     }
 
     pub async fn save(&self, entity: &str, value: &Value) -> Result<()> {
@@ -47,6 +70,14 @@ impl WorkspaceService {
         validate_entity(entity)?;
         if id.trim().is_empty() { bail!("O id do registro não pode ficar vazio"); }
         self.store.delete(entity, id).await
+    }
+}
+
+pub fn validate_provider_id(provider_id: &str) -> Result<()> {
+    match provider_id {
+        "comfyui" | "openai" | "openai-image" | "gemini" | "claude" | "veo" |
+        "kling" | "runway" | "elevenlabs" | "minimax" | "huggingface" => Ok(()),
+        _ => bail!("Provedor não permitido: {provider_id}"),
     }
 }
 
