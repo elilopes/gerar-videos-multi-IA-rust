@@ -92,6 +92,7 @@ pub fn App() -> Element {
     let mut messages = use_signal(Vec::<serde_json::Value>::new);
     let mut media_assets = use_signal(Vec::<serde_json::Value>::new);
     let mut production_settings = use_signal(Vec::<serde_json::Value>::new);
+    let mut comfy_runs = use_signal(Vec::<serde_json::Value>::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut view_character_id = use_signal(String::new);
@@ -111,6 +112,8 @@ pub fn App() -> Element {
     let mut video_source_image = use_signal(String::new);
     let mut video_character_ids = use_signal(Vec::<String>::new);
     let mut comfy_url = use_signal(|| "http://127.0.0.1:8188".to_string());
+    let mut comfy_project_id = use_signal(String::new);
+    let mut comfy_scene_id = use_signal(String::new);
     let mut comfy_workflow = use_signal(String::new);
     let mut comfy_prompt_node = use_signal(String::new);
     let mut comfy_prompt_input = use_signal(|| "text".to_string());
@@ -156,6 +159,7 @@ pub fn App() -> Element {
                         messages.set(msg);
                         media_assets.set(assets);
                         production_settings.set(production);
+                        if let Ok(runs) = service.list("comfy_run", None).await { comfy_runs.set(runs); }
                         if let Ok(settings) = service.list("comfy_settings", None).await {
                             if let Some(config) = settings.first() {
                                 if let Some(value) = config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(value.to_string()); }
@@ -212,6 +216,7 @@ pub fn App() -> Element {
     let frame_interpolation = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("frameInterpolation")).and_then(|v|v.as_bool()).unwrap_or(false);
     let upscaling = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("upscaling")).and_then(|v|v.as_bool()).unwrap_or(false);
     let quality_audit = current_project_settings.as_ref().and_then(|v|v.get("enhancements")).and_then(|v|v.get("qualityAudit")).and_then(|v|v.as_bool()).unwrap_or(false);
+    let comfy_project_scenes: Vec<UiScene> = scenes.read().iter().filter(|scene| scene.project_id == *comfy_project_id.read()).cloned().collect();
     let current_project = projects.read().iter().find(|p| p.id == *active_project.read()).cloned();
     let project_id = active_project.read().clone();
     let project_scenes: Vec<UiScene> = scenes.read().iter().filter(|s| s.project_id == project_id).cloned().collect();
