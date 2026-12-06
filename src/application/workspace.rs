@@ -110,6 +110,14 @@ mod tests {
     }
 
     #[test]
+    fn provider_credentials_are_limited_to_known_providers() {
+        assert!(validate_provider_id("openai").is_ok());
+        assert!(validate_provider_id("comfyui").is_ok());
+        assert!(validate_provider_id("unknown-provider").is_err());
+        assert!(validate_provider_id("../workspace").is_err());
+    }
+
+    #[test]
     fn record_requires_stable_id() {
         assert!(validate_record(&json!({"id":"p1","title":"Projeto"})).is_ok());
         assert!(validate_record(&json!({"title":"sem id"})).is_err());
