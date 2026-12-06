@@ -272,6 +272,32 @@ pub fn App() -> Element {
             }
         });
     };
+    let upload_item_reference = move |evt: Event<FormData>| {
+        let Some(engine) = evt.files() else { return; };
+        let Some(name) = engine.files().first().cloned() else { return; };
+        spawn(async move {
+            if let Some(bytes) = engine.read_file(&name).await {
+                if bytes.len() > 8 * 1024 * 1024 { notice.set("A imagem deve ter no máximo 8 MB.".into()); return; }
+                let ext = name.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                let mime = match ext.as_str() { "jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png" };
+                let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+                item_reference_image.set(format!("data:{mime};base64,{data}"));
+            }
+        });
+    };
+    let upload_video_source = move |evt: Event<FormData>| {
+        let Some(engine) = evt.files() else { return; };
+        let Some(name) = engine.files().first().cloned() else { return; };
+        spawn(async move {
+            if let Some(bytes) = engine.read_file(&name).await {
+                if bytes.len() > 8 * 1024 * 1024 { notice.set("A imagem de origem deve ter no máximo 8 MB.".into()); return; }
+                let ext = name.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                let mime = match ext.as_str() { "jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png" };
+                let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+                video_source_image.set(format!("data:{mime};base64,{data}"));
+            }
+        });
+    };
     let upload_media = move |evt: Event<FormData>| {
         let Some(engine) = evt.files() else { notice.set("Nenhum arquivo selecionado.".into()); return; };
         let Some(file_name) = engine.files().first().cloned() else { return; };
@@ -710,9 +736,61 @@ pub fn App() -> Element {
                         if *modal.read()=="scene" || *modal.read()=="character" {
                             label { "Descrição / resumo", textarea { rows: "4", value: "{item_description}", oninput: move |e| item_description.set(e.value()) } }
                         }
+                        if *modal.read()=="scene" {
+                            div { class: "character-picker",
+                                strong { "Personagens desta cena" }
+                                for character in project_characters.iter() {
+                                    label {
+                                        input { r#type: "checkbox", checked: selected_character_ids.read().contains(&character.id), onclick: { let id=character.id.clone(); move |_| {
+                                            let mut ids=selected_character_ids.read().clone();
+                                            if ids.contains(&id) { ids.retain(|x|x!=&id); } else { ids.push(id.clone()); }
+                                            selected_character_ids.set(ids);
+                                        }} }
+                                        "{character.name}"
+                                    }
+                                }
+                            }
+                        }
+                        if *modal.read()=="character" {
+                            label { "Imagem de referência do personagem"
+                                input { r#type: "file", accept: "image/*", onchange: upload_item_reference }
+                            }
+                            if !item_reference_image.read().is_empty() {
+                                img { class: "modal-image-preview", src: "{item_reference_image}" }
+                            }
+                        }
                         if *modal.read()=="video" {
+                            label { "Cena de origem (opcional)"
+                                select { value: "{video_scene_id}", onchange: move |e| video_scene_id.set(e.value()),
+                                    option { value: "", "Vídeo independente do projeto" }
+                                    for scene in project_scenes.iter() { option { value: "{scene.id}", "{scene.title}" } }
+                                }
+                            }
                             label { "Resolução", select { value: "{resolution}", onchange: move |e| resolution.set(e.value()), for r in ["240p","480p","720p","1080p","1440p","4K"] { option { value: "{r}", "{r}" } } } }
                             label { "Qualidade", select { value: "{quality}", onchange: move |e| quality.set(e.value()), option { value: "low", "Baixa" } option { value: "standard", "Padrão" } option { value: "high", "Alta" } option { value: "ultra", "Ultra" } } }
+                            label { "Duração", select { value: "{video_duration}", onchange: move |e| video_duration.set(e.value()), option { value: "5", "5 segundos" } option { value: "10", "10 segundos" } option { value: "15", "15 segundos" } option { value: "30", "30 segundos" } } }
+                            label { "Quantidade de variantes", select { value: "{video_variants}", onchange: move |e| video_variants.set(e.value()), option { value: "1", "1 vídeo" } option { value: "2", "2 vídeos" } option { value: "3", "3 vídeos" } } }
+                            label { "Áudio", select { value: "{video_audio}", onchange: move |e| video_audio.set(e.value()), option { value: "with-audio", "Com áudio" } option { value: "no-audio", "Sem áudio (mudo)" } } }
+                            label { "Imagem de origem (opcional · imagem para vídeo)"
+                                input { r#type: "file", accept: "image/*", onchange: upload_video_source }
+                            }
+                            if !video_source_image.read().is_empty() {
+                                img { class: "modal-image-preview", src: "{video_source_image}" }
+                            }
+                            div { class: "character-picker",
+                                strong { "Personagens que devem permanecer consistentes" }
+                                for character in project_characters.iter() {
+                                    label {
+                                        input { r#type: "checkbox", checked: video_character_ids.read().contains(&character.id), onclick: { let id=character.id.clone(); move |_| {
+                                            let mut ids=video_character_ids.read().clone();
+                                            if ids.contains(&id) { ids.retain(|x|x!=&id); } else { ids.push(id.clone()); }
+                                            video_character_ids.set(ids);
+                                        }} }
+                                        "{character.name}"
+                                    }
+                                }
+                            }
+                            p { class: "chat-disclaimer", "Esta configuração cria um rascunho. A geração e as variantes só serão executadas quando houver um provedor compatível configurado." }
                         }
                         div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: create_item, "Salvar" } }
                     }
