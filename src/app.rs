@@ -774,8 +774,8 @@ pub fn App() -> Element {
                                     div { class: "video-thumb", "▧" }
                                     div {
                                         strong { {run.get("workflowName").and_then(|v|v.as_str()).unwrap_or("Workflow ComfyUI")} }
-                                        small { "Projeto: {run.get("projectId").and_then(|v|v.as_str()).unwrap_or("—")} · Cena: {run.get("sceneId").and_then(|v|v.as_str()).unwrap_or("—")}" }
-                                        small { "Job: {run.get("promptId").and_then(|v|v.as_str()).unwrap_or("—")} · Estado: {run.get("status").and_then(|v|v.as_str()).unwrap_or("unknown")}" }
+                                        small { "Projeto: " {run.get("projectId").and_then(|v|v.as_str()).unwrap_or("—")} " · Cena: " {run.get("sceneId").and_then(|v|v.as_str()).unwrap_or("—")} }
+                                        small { "Job: " {run.get("promptId").and_then(|v|v.as_str()).unwrap_or("—")} " · Estado: " {run.get("status").and_then(|v|v.as_str()).unwrap_or("unknown")} }
                                         if let Some(output) = run.get("outputUrl").and_then(|v|v.as_str()) { a { href: "{output}", target: "_blank", "Abrir saída gerada" } }
                                     }
                                     button { class: "secondary-button", onclick: {
