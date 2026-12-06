@@ -26,6 +26,7 @@ pub fn App() -> Element {
     let mut conversations = use_signal(Vec::<UiConversation>::new);
     let mut videos = use_signal(Vec::<UiVideo>::new);
     let mut messages = use_signal(Vec::<serde_json::Value>::new);
+    let mut media_assets = use_signal(Vec::<serde_json::Value>::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut query = use_signal(String::new);
@@ -69,14 +70,16 @@ pub fn App() -> Element {
                 let co = service.list("conversation", None).await;
                 let vi = service.list("video", None).await;
                 let msg = service.list("message", None).await;
-                match (p, sc, ch, co, vi, msg) {
-                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi), Ok(msg)) => {
+                let assets = service.list("media_asset", None).await;
+                match (p, sc, ch, co, vi, msg, assets) {
+                    (Ok(p), Ok(sc), Ok(ch), Ok(co), Ok(vi), Ok(msg), Ok(assets)) => {
                         projects.set(p.into_iter().filter_map(|v| serde_json::from_value::<UiProject>(v).ok()).collect());
                         scenes.set(sc.into_iter().filter_map(|v| serde_json::from_value::<UiScene>(v).ok()).collect());
                         characters.set(ch.into_iter().filter_map(|v| serde_json::from_value::<UiCharacter>(v).ok()).collect());
                         conversations.set(co.into_iter().filter_map(|v| serde_json::from_value::<UiConversation>(v).ok()).collect());
                         videos.set(vi.into_iter().filter_map(|v| serde_json::from_value::<UiVideo>(v).ok()).collect());
                         messages.set(msg);
+                        media_assets.set(assets);
                         if let Ok(settings) = service.list("comfy_settings", None).await {
                             if let Some(config) = settings.first() {
                                 if let Some(value) = config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(value.to_string()); }
@@ -97,8 +100,8 @@ pub fn App() -> Element {
                         #[cfg(target_arch = "wasm32")]
                         persistence_status.set("API Web conectada".into());
                     },
-                    (p, sc, ch, co, vi, msg) => {
-                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
+                    (p, sc, ch, co, vi, msg, assets) => {
+                        let error = [p.err(),sc.err(),ch.err(),co.err(),vi.err(),msg.err(),assets.err()].into_iter().flatten().map(|e|e.to_string()).collect::<Vec<_>>().join("; ");
                         persistence_status.set(format!("Falha ao carregar dados: {error}"));
                     }
                 }
@@ -158,6 +161,46 @@ pub fn App() -> Element {
                     item_title.set(String::new()); item_description.set(String::new()); modal.set(String::new()); notice.set("Registro salvo no armazenamento compartilhado.".into());
                 },
                 Err(e) => notice.set(format!("Falha ao salvar registro: {e}")),
+            }
+        });
+    };
+    let upload_media = move |evt: Event<FormData>| {
+        let Some(engine) = evt.files() else { notice.set("Nenhum arquivo selecionado.".into()); return; };
+        let Some(file_name) = engine.files().first().cloned() else { return; };
+        let project_id = active_project.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; arquivo não importado.".into()); return; };
+        spawn(async move {
+            if let Some(bytes) = engine.read_file(&file_name).await {
+                if bytes.len() > 8 * 1024 * 1024 {
+                    notice.set("Arquivo excede o limite de 8 MB.".into());
+                    return;
+                }
+                let extension = file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                let mime = match extension.as_str() {
+                    "jpg" | "jpeg" => "image/jpeg",
+                    "webp" => "image/webp",
+                    "gif" => "image/gif",
+                    "mp4" => "video/mp4",
+                    "mp3" => "audio/mpeg",
+                    "wav" => "audio/wav",
+                    _ => "application/octet-stream",
+                };
+                let size = bytes.len();
+                let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes);
+                let record = serde_json::json!({
+                    "id":uuid::Uuid::new_v4().to_string(),
+                    "projectId":project_id,
+                    "fileName":file_name,
+                    "mimeType":mime,
+                    "dataBase64":encoded,
+                    "sizeBytes":size
+                });
+                match access.save("media_asset",&record).await {
+                    Ok(()) => { media_assets.write().push(record); notice.set("Arquivo importado e salvo na biblioteca.".into()); },
+                    Err(e) => notice.set(format!("Falha ao salvar mídia: {e}")),
+                }
+            } else {
+                notice.set("Não foi possível ler o arquivo selecionado.".into());
             }
         });
     };
@@ -343,7 +386,17 @@ pub fn App() -> Element {
                         }
                         if *section.read()=="assets" {
                             PageHeading { title: "Biblioteca de mídia", subtitle: "Referências visuais e arquivos associados ao projeto." }
-                            div { class: "empty-state", "Os arquivos de mídia serão exibidos aqui após a migração do armazenamento binário." }
+                            label { "Importar arquivo (máximo 8 MB)"
+                                input { r#type: "file", onchange: upload_media }
+                            }
+                            div { class: "asset-list",
+                                for asset in media_assets.read().iter().filter(|a| a.get("projectId").and_then(|v|v.as_str()) == Some(active_project.read().as_str())) {
+                                    article { class: "video-row",
+                                        div { class: "video-thumb", "▧" },
+                                        div { strong { {asset.get("fileName").and_then(|v|v.as_str()).unwrap_or("Arquivo")} }, small { "{asset.get("mimeType").and_then(|v|v.as_str()).unwrap_or("tipo desconhecido")} · {asset.get("sizeBytes").and_then(|v|v.as_u64()).unwrap_or(0)} bytes" } }
+                                    }
+                                }
+                            }
                         }
                     }
                     if *page.read()=="providers" {
