@@ -1,4 +1,5 @@
 mod app;
+mod application;
 mod domain;
 mod services;
 #[cfg(not(target_arch = "wasm32"))]
