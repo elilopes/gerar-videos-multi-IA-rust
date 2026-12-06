@@ -42,8 +42,14 @@ impl HttpWorkspaceStore {
         Self { client: reqwest::Client::new(), base_url: base_url.into().trim_end_matches('/').to_string() }
     }
 
-    fn endpoint(&self, entity: &str) -> String {
-        format!("{}/api/workspace/{}", self.base_url, urlencoding::encode(entity))
+    fn origin(&self) -> Result<String> {
+        if !self.base_url.is_empty() { return Ok(self.base_url.clone()); }
+        web_sys::window().ok_or_else(||anyhow::anyhow!("Janela do navegador indisponível"))?
+            .location().origin().map_err(|_|anyhow::anyhow!("Origem da aplicação Web indisponível"))
+    }
+
+    fn endpoint(&self, entity: &str) -> Result<String> {
+        Ok(format!("{}/api/workspace/{}", self.origin()?, urlencoding::encode(entity)))
     }
 }
 
@@ -51,31 +57,31 @@ impl HttpWorkspaceStore {
 #[async_trait(?Send)]
 impl WorkspaceStore for HttpWorkspaceStore {
     async fn authenticate(&self, password: &str) -> Result<()> {
-        self.client.post(format!("{}/api/session", self.base_url)).json(&serde_json::json!({"password":password}))
+        self.client.post(format!("{}/api/session", self.origin()?)).json(&serde_json::json!({"password":password}))
             .send().await?.error_for_status().context("Falha na autenticação da API Web")?;
         Ok(())
     }
 
     async fn save(&self, entity: &str, value: &Value) -> Result<()> {
-        self.client.post(self.endpoint(entity)).json(value).send().await?
+        self.client.post(self.endpoint(entity)?).json(value).send().await?
             .error_for_status().context("API recusou o salvamento do registro")?;
         Ok(())
     }
 
     async fn list(&self, entity: &str, project_id: Option<&str>) -> Result<Vec<Value>> {
-        let mut request = self.client.get(self.endpoint(entity));
+        let mut request = self.client.get(self.endpoint(entity)?);
         if let Some(project_id) = project_id { request = request.query(&[("project_id", project_id)]); }
         Ok(request.send().await?.error_for_status()?.json().await?)
     }
 
     async fn get(&self, entity: &str, id: &str) -> Result<Option<Value>> {
-        let response = self.client.get(format!("{}/{}", self.endpoint(entity), urlencoding::encode(id))).send().await?;
+        let response = self.client.get(format!("{}/{}", self.endpoint(entity)?, urlencoding::encode(id))).send().await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND { return Ok(None); }
         Ok(Some(response.error_for_status()?.json().await?))
     }
 
     async fn delete(&self, entity: &str, id: &str) -> Result<()> {
-        self.client.delete(format!("{}/{}", self.endpoint(entity), urlencoding::encode(id))).send().await?
+        self.client.delete(format!("{}/{}", self.endpoint(entity)?, urlencoding::encode(id))).send().await?
             .error_for_status().context("API recusou a exclusão do registro")?;
         Ok(())
     }
