@@ -5,8 +5,8 @@ use sqlx::{
 };
 use std::str::FromStr;
 
-/// Opens the local database with foreign-key enforcement and initializes
-/// the versioned schema used by project-scoped records.
+/// Opens the local database with foreign-key enforcement and applies every
+/// workspace schema migration in order.
 pub async fn connect(database_url: &str) -> Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
@@ -18,6 +18,9 @@ pub async fn connect(database_url: &str) -> Result<SqlitePool> {
         .await?;
 
     sqlx::raw_sql(include_str!("../../migrations/0001_initial.sql"))
+        .execute(&pool)
+        .await?;
+    sqlx::raw_sql(include_str!("../../migrations/0002_workspace_records.sql"))
         .execute(&pool)
         .await?;
 
