@@ -881,10 +881,7 @@ pub fn App() -> Element {
                             }
                             div { class: "asset-list",
                                 for asset in media_assets.read().iter().filter(|a| a.get("projectId").and_then(|v| v.as_str()) == Some(active_project.read().as_str())) {
-                                    div { class: "video-row",
-                                        strong { {asset.get("fileName").and_then(|v| v.as_str()).unwrap_or("Arquivo")} }
-                                        small { {asset.get("mimeType").and_then(|v| v.as_str()).unwrap_or("tipo desconhecido")} }
-                                    }
+                                    MediaAssetRow { asset: asset.clone() }
                                 }
                             }
                         }
@@ -1304,6 +1301,22 @@ fn persist_production_field(
             Err(e) => notice.set(format!("Falha ao salvar configuração de produção: {e}")),
         }
     });
+}
+
+#[component]
+fn MediaAssetRow(asset: serde_json::Value) -> Element {
+    let name = asset.get("fileName").and_then(|v|v.as_str()).unwrap_or("Arquivo");
+    let mime = asset.get("mimeType").and_then(|v|v.as_str()).unwrap_or("application/octet-stream");
+    let size = asset.get("sizeBytes").and_then(|v|v.as_u64()).unwrap_or(0);
+    let data = asset.get("dataBase64").and_then(|v|v.as_str()).unwrap_or("");
+    let url = format!("data:{mime};base64,{data}");
+    rsx! {
+        article { class: "video-row",
+            div { class: "video-thumb", "▧" }
+            div { strong { "{name}" }, small { "{mime} · {size} bytes" } }
+            if !data.is_empty() { a { href: "{url}", target: "_blank", "Abrir arquivo" } }
+        }
+    }
 }
 
 #[component]
