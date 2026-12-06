@@ -93,6 +93,10 @@ pub fn App() -> Element {
     let mut media_assets = use_signal(Vec::<serde_json::Value>::new);
     let mut production_settings = use_signal(Vec::<serde_json::Value>::new);
     let mut comfy_runs = use_signal(Vec::<serde_json::Value>::new);
+    let mut provider_configs = use_signal(Vec::<serde_json::Value>::new);
+    let mut provider_modal = use_signal(String::new);
+    let mut provider_endpoint = use_signal(String::new);
+    let mut provider_model = use_signal(String::new);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut view_character_id = use_signal(String::new);
@@ -163,6 +167,7 @@ pub fn App() -> Element {
                         media_assets.set(assets);
                         production_settings.set(production);
                         if let Ok(runs) = service.list("comfy_run", None).await { comfy_runs.set(runs); }
+                        if let Ok(configs) = service.list("provider_config", None).await { provider_configs.set(configs); }
                         if let Ok(settings) = service.list("comfy_settings", None).await {
                             if let Some(config) = settings.first() {
                                 if let Some(value) = config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(value.to_string()); }
@@ -259,6 +264,7 @@ pub fn App() -> Element {
                             videos.set(vi.into_iter().filter_map(|v|serde_json::from_value::<UiVideo>(v).ok()).collect());
                             messages.set(msg); media_assets.set(assets); production_settings.set(production);
                             if let Ok(runs)=service.list("comfy_run",None).await { comfy_runs.set(runs); }
+                            if let Ok(configs)=service.list("provider_config",None).await { provider_configs.set(configs); }
                             if let Ok(settings)=service.list("comfy_settings",None).await {
                                 if let Some(config)=settings.first() {
                                     if let Some(v)=config.get("baseUrl").and_then(|v|v.as_str()) { comfy_url.set(v.into()); }
@@ -448,6 +454,28 @@ pub fn App() -> Element {
             match access.save("message", &record).await {
                 Ok(()) => { messages.write().push(record); draft_message.set(String::new()); },
                 Err(e) => notice.set(format!("Falha ao salvar mensagem: {e}")),
+            }
+        });
+    };
+    let save_provider_config = move |_| {
+        let provider_id = provider_modal.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
+        let record = serde_json::json!({
+            "id":provider_id,
+            "providerId":provider_id,
+            "baseUrl":provider_endpoint.read().trim().to_string(),
+            "model":provider_model.read().trim().to_string(),
+            "updatedAt":chrono::Utc::now().to_rfc3339()
+        });
+        spawn(async move {
+            match access.save("provider_config",&record).await {
+                Ok(()) => {
+                    let mut all=provider_configs.write();
+                    if let Some(existing)=all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record); }
+                    provider_modal.set(String::new());
+                    notice.set("Endpoint e modelo do provedor salvos. A chave secreta não foi armazenada.".into());
+                }
+                Err(e)=>notice.set(format!("Falha ao salvar configuração do provedor: {e}")),
             }
         });
     };
@@ -737,8 +765,27 @@ pub fn App() -> Element {
                     if *page.read()=="providers" {
                         PageHeading { title: "Provedores de IA", subtitle: "Estado real das integrações migradas. Serviços pendentes não são apresentados como conectados." }
                         div { class: "provider-list",
-                            for (name,category,state) in [("ComfyUI","Imagem / workflows","Adaptador HTTP implementado"),("OpenAI","Texto / imagem","Pendente"),("Google Gemini","Texto","Pendente"),("Anthropic Claude","Texto","Pendente"),("Google Veo","Vídeo","Pendente"),("Kling","Vídeo","Pendente"),("Runway","Vídeo","Pendente"),("ElevenLabs","Áudio","Pendente"),("MiniMax","Vídeo / áudio","Pendente"),("Hugging Face","Modelos locais","Pendente")] {
-                                div { class: "provider-row", div { class: "provider-icon", "✧" }, div { class: "provider-info", strong { "{name}" }, small { "{category}" } }, span { class: "planned-pill", "{state}" } }
+                            for provider in [("comfyui","ComfyUI","Imagem / workflows","Adaptador real disponível"),("openai","OpenAI","Texto / imagem","Adaptador pendente"),("gemini","Google Gemini","Texto","Adaptador pendente"),("claude","Anthropic Claude","Texto","Adaptador pendente"),("veo","Google Veo","Vídeo","Adaptador pendente"),("kling","Kling","Vídeo","Adaptador pendente"),("runway","Runway","Vídeo","Adaptador pendente"),("elevenlabs","ElevenLabs","Áudio","Adaptador pendente"),("minimax","MiniMax","Vídeo / áudio","Adaptador pendente"),("huggingface","Hugging Face","Modelos locais","Adaptador pendente")] {
+                                div { class: "provider-row",
+                                    div { class: "provider-icon", "✧" }
+                                    div { class: "provider-info",
+                                        strong { "{provider.1}" }
+                                        small { "{provider.2}" }
+                                        if let Some(config) = provider_configs.read().iter().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider.0)) {
+                                            small { "Endpoint: " {config.get("baseUrl").and_then(|v|v.as_str()).unwrap_or("não definido")} " · Modelo: " {config.get("model").and_then(|v|v.as_str()).unwrap_or("não definido")} }
+                                        }
+                                    }
+                                    span { class: "planned-pill", "{provider.3}" }
+                                    button { class: "secondary-button", onclick: {
+                                        let id=provider.0.to_string();
+                                        move |_| {
+                                            let existing=provider_configs.read().iter().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(id.as_str())).cloned();
+                                            provider_endpoint.set(existing.as_ref().and_then(|v|v.get("baseUrl")).and_then(|v|v.as_str()).unwrap_or("").to_string());
+                                            provider_model.set(existing.as_ref().and_then(|v|v.get("model")).and_then(|v|v.as_str()).unwrap_or("").to_string());
+                                            provider_modal.set(id.clone());
+                                        }
+                                    }, "Configurar" }
+                                }
                             }
                         }
                     }
@@ -888,6 +935,17 @@ pub fn App() -> Element {
                             SettingCard { title: "Geração", description: "Nenhuma tarefa é marcada como concluída sem confirmação do provedor.", detail: "Sem execuções simuladas" }
                         }
                     }
+                }
+            }
+        }
+        if !provider_modal.read().is_empty() {
+            div { class: "modal-backdrop",
+                div { class: "modal",
+                    div { class: "modal-head", h2 { "Configurar provedor · {provider_modal}" }, button { class: "icon-button", onclick: move |_| provider_modal.set(String::new()), "×" } }
+                    label { "Endpoint / Base URL", input { value: "{provider_endpoint}", oninput: move |e| provider_endpoint.set(e.value()), placeholder: "https://api.exemplo.com/v1" } }
+                    label { "Modelo / Deployment", input { value: "{provider_model}", oninput: move |e| provider_model.set(e.value()), placeholder: "ID do modelo" } }
+                    p { class: "chat-disclaimer", "Somente endpoint e identificador do modelo são persistidos. Chaves de API ainda exigem cofre seguro nativo ou configuração de segredo no servidor Web; nenhuma chave é salva em texto puro." }
+                    div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| provider_modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: save_provider_config, "Salvar configuração" } }
                 }
             }
         }
