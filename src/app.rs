@@ -442,10 +442,10 @@ pub fn App() -> Element {
                                 input { r#type: "file", onchange: upload_media }
                             }
                             div { class: "asset-list",
-                                for asset in media_assets.read().iter().filter(|a| a.get("projectId").and_then(|v|v.as_str()) == Some(active_project.read().as_str())) {
-                                    article { class: "video-row",
-                                        div { class: "video-thumb", "▧" },
-                                        div { strong { {asset.get("fileName").and_then(|v|v.as_str()).unwrap_or("Arquivo")} }, small { {asset.get("mimeType").and_then(|v|v.as_str()).unwrap_or("tipo desconhecido")} } " · " {asset.get("sizeBytes").and_then(|v|v.as_u64()).unwrap_or(0)} " bytes" } }
+                                for asset in media_assets.read().iter().filter(|a| a.get("projectId").and_then(|v| v.as_str()) == Some(active_project.read().as_str())) {
+                                    div { class: "video-row",
+                                        strong { {asset.get("fileName").and_then(|v| v.as_str()).unwrap_or("Arquivo")} }
+                                        small { {asset.get("mimeType").and_then(|v| v.as_str()).unwrap_or("tipo desconhecido")} }
                                     }
                                 }
                             }
