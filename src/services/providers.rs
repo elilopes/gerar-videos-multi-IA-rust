@@ -79,7 +79,6 @@ pub struct ComfyUiNodeMappings {
     pub seed: Option<NodeInput>,
     pub width: Option<NodeInput>,
     pub height: Option<NodeInput>,
-    pub seed: Option<NodeInput>,
     pub image: Option<NodeInput>,
 }
 
