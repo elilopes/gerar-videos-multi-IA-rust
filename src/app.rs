@@ -97,6 +97,8 @@ pub fn App() -> Element {
     let mut provider_modal = use_signal(String::new);
     let mut provider_endpoint = use_signal(String::new);
     let mut provider_model = use_signal(String::new);
+    let mut provider_api_key = use_signal(String::new);
+    let mut provider_secret_configured = use_signal(|| false);
     let mut active_project = use_signal(String::new);
     let mut active_conversation = use_signal(String::new);
     let mut view_character_id = use_signal(String::new);
@@ -524,23 +526,52 @@ pub fn App() -> Element {
     };
     let save_provider_config = move |_| {
         let provider_id = provider_modal.read().clone();
+        let api_key = provider_api_key.read().clone();
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
-        let record = serde_json::json!({
-            "id":provider_id,
-            "providerId":provider_id,
-            "baseUrl":provider_endpoint.read().trim().to_string(),
-            "model":provider_model.read().trim().to_string(),
-            "updatedAt":chrono::Utc::now().to_rfc3339()
-        });
+        let endpoint = provider_endpoint.read().trim().to_string();
+        let model = provider_model.read().trim().to_string();
         spawn(async move {
+            if !api_key.trim().is_empty() {
+                if let Err(e) = access.set_secret(&provider_id,&api_key).await {
+                    notice.set(format!("Falha ao gravar chave no cofre seguro: {e}"));
+                    return;
+                }
+            }
+            let configured = match access.has_secret(&provider_id).await {
+                Ok(value) => value,
+                Err(e) => { notice.set(format!("Metadados salvos não foram confirmados no cofre: {e}")); return; }
+            };
+            let record = serde_json::json!({
+                "id":provider_id,"providerId":provider_id,"baseUrl":endpoint,"model":model,
+                "credentialConfigured":configured,"updatedAt":chrono::Utc::now().to_rfc3339()
+            });
             match access.save("provider_config",&record).await {
                 Ok(()) => {
                     let mut all=provider_configs.write();
                     if let Some(existing)=all.iter_mut().find(|v|v.get("id").and_then(|x|x.as_str())==record.get("id").and_then(|x|x.as_str())) { *existing=record.clone(); } else { all.push(record); }
+                    provider_secret_configured.set(configured);
+                    provider_api_key.set(String::new());
                     provider_modal.set(String::new());
-                    notice.set("Endpoint e modelo do provedor salvos. A chave secreta não foi armazenada.".into());
+                    notice.set(if configured { "Configuração salva; a chave foi armazenada no cofre seguro.".into() } else { "Endpoint e modelo salvos; nenhuma chave foi configurada.".into() });
                 }
                 Err(e)=>notice.set(format!("Falha ao salvar configuração do provedor: {e}")),
+            }
+        });
+    };
+    let delete_provider_secret = move |_| {
+        let provider_id = provider_modal.read().clone();
+        let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível.".into()); return; };
+        spawn(async move {
+            match access.delete_secret(&provider_id).await {
+                Ok(()) => {
+                    provider_secret_configured.set(false);
+                    provider_api_key.set(String::new());
+                    notice.set("Chave removida do cofre seguro.".into());
+                    if let Some(record) = provider_configs.write().iter_mut().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider_id.as_str())) {
+                        record["credentialConfigured"] = serde_json::Value::Bool(false);
+                    }
+                }
+                Err(e) => notice.set(format!("Falha ao remover chave: {e}")),
             }
         });
     };
@@ -873,6 +904,12 @@ pub fn App() -> Element {
                                             let existing=provider_configs.read().iter().find(|v|v.get("providerId").and_then(|x|x.as_str())==Some(id.as_str())).cloned();
                                             provider_endpoint.set(existing.as_ref().and_then(|v|v.get("baseUrl")).and_then(|v|v.as_str()).unwrap_or("").to_string());
                                             provider_model.set(existing.as_ref().and_then(|v|v.get("model")).and_then(|v|v.as_str()).unwrap_or("").to_string());
+                                            provider_api_key.set(String::new());
+                                            provider_secret_configured.set(existing.as_ref().and_then(|v|v.get("credentialConfigured")).and_then(|v|v.as_bool()).unwrap_or(false));
+                                            if let Some(access) = workspace.read().clone() {
+                                                let key_id=id.clone();
+                                                spawn(async move { provider_secret_configured.set(access.has_secret(&key_id).await.unwrap_or(false)); });
+                                            }
                                             provider_modal.set(id.clone());
                                         }
                                     }, "Configurar" }
@@ -1098,8 +1135,13 @@ pub fn App() -> Element {
                     div { class: "modal-head", h2 { "Configurar provedor · {provider_modal}" }, button { class: "icon-button", onclick: move |_| provider_modal.set(String::new()), "×" } }
                     label { "Endpoint / Base URL", input { value: "{provider_endpoint}", oninput: move |e| provider_endpoint.set(e.value()), placeholder: "https://api.exemplo.com/v1" } }
                     label { "Modelo / Deployment", input { value: "{provider_model}", oninput: move |e| provider_model.set(e.value()), placeholder: "ID do modelo" } }
-                    p { class: "chat-disclaimer", "Somente endpoint e identificador do modelo são persistidos. Chaves de API ainda exigem cofre seguro nativo ou configuração de segredo no servidor Web; nenhuma chave é salva em texto puro." }
-                    div { class: "modal-actions", button { class: "secondary-button", onclick: move |_| provider_modal.set(String::new()), "Cancelar" }, button { class: "primary-button", onclick: save_provider_config, "Salvar configuração" } }
+                    label { "Chave de API (opcional)", input { r#type: "password", value: "{provider_api_key}", oninput: move |e| provider_api_key.set(e.value()), placeholder: if provider_secret_configured.read().to_owned() { "Chave já guardada · informe apenas para substituir" } else { "Cole a chave do provedor" } } }
+                    p { class: "chat-disclaimer", if provider_secret_configured.read().to_owned() { "Chave configurada no cofre seguro do sistema / servidor. O segredo nunca é lido de volta para a interface." } else { "A chave será gravada no cofre seguro do sistema operacional ou no cofre do servidor Web, nunca em SQLite ou localStorage." } }
+                    div { class: "modal-actions",
+                        if provider_secret_configured.read().to_owned() { button { class: "secondary-button", onclick: delete_provider_secret, "Remover chave" } }
+                        button { class: "secondary-button", onclick: move |_| provider_modal.set(String::new()), "Cancelar" }
+                        button { class: "primary-button", onclick: save_provider_config, "Salvar configuração" }
+                    }
                 }
             }
         }
