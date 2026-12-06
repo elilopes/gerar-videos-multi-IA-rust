@@ -449,10 +449,24 @@ pub fn App() -> Element {
         let project_id = active_project.read().clone();
         if content.is_empty() || conversation_id.is_empty() { return; }
         let Some(access) = workspace.read().clone() else { notice.set("Armazenamento indisponível; mensagem não enviada.".into()); return; };
-        let record = serde_json::json!({"id":uuid::Uuid::new_v4().to_string(),"projectId":project_id,"conversationId":conversation_id,"role":"user","content":content});
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let record = serde_json::json!({"id":uuid::Uuid::new_v4().to_string(),"projectId":project_id,"conversationId":conversation_id,"role":"user","content":content,"createdAt":created_at});
         spawn(async move {
             match access.save("message", &record).await {
-                Ok(()) => { messages.write().push(record); draft_message.set(String::new()); },
+                Ok(()) => {
+                    messages.write().push(record);
+                    if let Some(mut conversation) = conversations.read().iter().find(|c|c.id==conversation_id).cloned() {
+                        conversation.updated_at = created_at;
+                        if let Ok(value) = serde_json::to_value(&conversation) {
+                            if let Err(e) = access.save("conversation",&value).await {
+                                notice.set(format!("Mensagem salva, mas não foi possível atualizar a conversa: {e}"));
+                            } else if let Some(existing) = conversations.write().iter_mut().find(|c|c.id==conversation_id) {
+                                *existing=conversation;
+                            }
+                        }
+                    }
+                    draft_message.set(String::new());
+                },
                 Err(e) => notice.set(format!("Falha ao salvar mensagem: {e}")),
             }
         });
@@ -719,7 +733,12 @@ pub fn App() -> Element {
                             PageHeading { title: "Conversas", subtitle: "Discussões e mensagens vinculadas ao projeto." }
                             if let Some(conversation) = selected_conversation {
                                 div { class: "chat-panel", div { class: "chat-head", h2 { "{conversation.title}" }, small { "Histórico de mensagens desta conversa" } },
-                                    div { class: "chat-messages", for message in messages.read().iter().filter(|m| m.get("conversationId").and_then(|v|v.as_str()) == Some(conversation.id.as_str())) { p { class: "chat-message", {message.get("content").and_then(|v|v.as_str()).unwrap_or("")} } } },
+                                    div { class: "chat-messages", for message in messages.read().iter().filter(|m| m.get("conversationId").and_then(|v|v.as_str()) == Some(conversation.id.as_str())) {
+                                        div { class: if message.get("role").and_then(|v|v.as_str())==Some("user") {"chat-message user"} else {"chat-message assistant"},
+                                            strong { {message.get("role").and_then(|v|v.as_str()).unwrap_or("message")} }
+                                            p { {message.get("content").and_then(|v|v.as_str()).unwrap_or("")} }
+                                        }
+                                    } },
                                     div { class: "chat-composer", textarea { rows: "2", placeholder: "Escreva uma mensagem...", value: "{draft_message}", oninput: move |e| draft_message.set(e.value()) }, button { class: "primary-button", onclick: send_message, "Enviar" } }
                                 }
                             } else {
