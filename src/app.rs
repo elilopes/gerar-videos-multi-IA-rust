@@ -945,9 +945,38 @@ async fn submit_comfy_job(
 
 #[cfg(target_arch = "wasm32")]
 async fn submit_comfy_job(
-    _url: String, _workflow: serde_json::Value, _prompt: String, _image: String,
-    _prompt_node: String, _prompt_input: String, _image_node: String, _image_input: String,
-    _width_node: String, _width_input: String, _height_node: String, _height_input: String,
+    url: String, workflow: serde_json::Value, prompt: String, image: String,
+    prompt_node: String, prompt_input: String, image_node: String, image_input: String,
+    width_node: String, width_input: String, height_node: String, height_input: String,
 ) -> anyhow::Result<(String, String)> {
-    anyhow::bail!("O envio direto ao ComfyUI usa HTTP nativo e está disponível no aplicativo Desktop. Na versão Web, configure um backend seguro para intermediar as requisições.")
+    let origin = web_sys::window()
+        .ok_or_else(|| anyhow::anyhow!("Janela do navegador indisponível"))?
+        .location().origin()
+        .map_err(|_| anyhow::anyhow!("Não foi possível identificar a origem da aplicação Web"))?;
+    let endpoint = format!("{origin}/api/comfy/submit");
+    let body = serde_json::json!({
+        "base_url":url,
+        "workflow":workflow,
+        "prompt":prompt,
+        "image":if image.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(image) },
+        "prompt_node":prompt_node,
+        "prompt_input":prompt_input,
+        "image_node":image_node,
+        "image_input":image_input,
+        "width_node":width_node,
+        "width_input":width_input,
+        "height_node":height_node,
+        "height_input":height_input
+    });
+    let response = reqwest::Client::new().post(endpoint).json(&body).send().await
+        .map_err(|e| anyhow::anyhow!("Falha ao chamar o backend Web: {e}"))?;
+    let status = response.status();
+    let payload: serde_json::Value = response.json().await
+        .map_err(|e| anyhow::anyhow!("Resposta inválida do backend Web: {e}"))?;
+    if !status.is_success() {
+        anyhow::bail!("Backend Web recusou a execução (HTTP {status}): {}", payload.get("error").and_then(|v|v.as_str()).unwrap_or("verifique autenticação e conexão ComfyUI"));
+    }
+    let job_id = payload.get("job_id").and_then(|v|v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("Backend Web não retornou o identificador do job"))?;
+    Ok((job_id.to_owned(), payload.get("status").and_then(|v|v.as_str()).unwrap_or("queued").to_owned()))
 }
