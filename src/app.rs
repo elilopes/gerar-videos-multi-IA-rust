@@ -897,7 +897,11 @@ pub fn App() -> Element {
                                             small { "Endpoint: " {config.get("baseUrl").and_then(|v|v.as_str()).unwrap_or("não definido")} " · Modelo: " {config.get("model").and_then(|v|v.as_str()).unwrap_or("não definido")} }
                                         }
                                     }
-                                    span { class: "planned-pill", "{provider.3}" }
+                                    span { class: "planned-pill",
+                                        if provider_configs.read().iter().any(|v|v.get("providerId").and_then(|x|x.as_str())==Some(provider.0) && v.get("credentialConfigured").and_then(|x|x.as_bool())==Some(true)) {
+                                            "{provider.3} · chave no cofre"
+                                        } else { "{provider.3}" }
+                                    }
                                     button { class: "secondary-button", onclick: {
                                         let id=provider.0.to_string();
                                         move |_| {
