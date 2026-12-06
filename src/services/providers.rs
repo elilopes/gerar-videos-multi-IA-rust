@@ -17,6 +17,8 @@ pub struct ProviderRequest {
     pub reference_images: Vec<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    #[serde(default)]
+    pub frames: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +82,7 @@ pub struct ComfyUiNodeMappings {
     pub seed: Option<NodeInput>,
     pub width: Option<NodeInput>,
     pub height: Option<NodeInput>,
+    pub frames: Option<NodeInput>,
     pub image: Option<NodeInput>,
 }
 
@@ -119,6 +122,9 @@ impl ComfyUiProvider {
         }
         set_node_input(&mut workflow, self.mappings.width.as_ref(), json!(request.width.unwrap_or(1024)))?;
         set_node_input(&mut workflow, self.mappings.height.as_ref(), json!(request.height.unwrap_or(1024)))?;
+        if let Some(frames) = request.frames {
+            set_node_input(&mut workflow, self.mappings.frames.as_ref(), json!(frames))?;
+        }
         if let Some(image) = uploaded_image {
             set_node_input(&mut workflow, self.mappings.image.as_ref(), json!(image))?;
         }
