@@ -264,7 +264,7 @@ pub fn App() -> Element {
                             }
                             label { "Prompt de teste", textarea { rows: "3", value: "{prompt}", oninput: move |e| prompt.set(e.value()), placeholder: "Descreva a imagem..." } }
                             label { "Imagem de referência (upload multipart)", input { r#type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", onchange: move |evt| {
-                                let engine = evt.files();
+                                let Some(engine) = evt.files() else { comfy_result.set("Nenhum arquivo foi selecionado.".into()); return; };
                                 let names = engine.files();
                                 if let Some(file_name) = names.first().cloned() {
                                     spawn(async move {
