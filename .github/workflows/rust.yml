@@ -39,5 +39,7 @@ jobs:
         run: cargo fmt --all
       - name: Check native Desktop target
         run: cargo check --no-default-features --features desktop
+      - name: Check headless Web API server
+        run: cargo check --no-default-features --features server --bin workspace_api
       - name: Run native unit and SQLite integration tests
         run: cargo test --no-default-features --features desktop
